@@ -1,7 +1,10 @@
 package incache
 
 import (
+	"errors"
+	"runtime"
 	"strconv"
+	"sync/atomic"
 	"testing"
 )
 
@@ -426,4 +429,61 @@ func BenchmarkNoop_Parallel_GetOrSet(b *testing.B) {
 			_, _ = noopBenchmarkCache.GetOrSet(1, load)
 		}
 	})
+}
+
+var errGetOrSetBenchmark = errors.New("benchmark loader error")
+
+func benchmarkParallelGetOrSetDistinctMiss(b *testing.B, cache Cache[int, int]) {
+	workers := runtime.GOMAXPROCS(0)
+	keys := make([]int, b.N*workers)
+	for i := range keys {
+		keys[i] = i
+	}
+	load := func() (int, error) { return 1, nil }
+	var nextWorker atomic.Int64
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		worker := int(nextWorker.Add(1) - 1)
+		i := worker
+		for pb.Next() {
+			_, _ = cache.GetOrSet(keys[i], load)
+			i += workers
+		}
+	})
+}
+
+func benchmarkParallelGetOrSetHotKey(b *testing.B, cache Cache[int, int]) {
+	load := func() (int, error) { return 0, errGetOrSetBenchmark }
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			_, _ = cache.GetOrSet(1, load)
+		}
+	})
+}
+
+func BenchmarkLRU_Parallel_GetOrSetDistinctMiss(b *testing.B) {
+	benchmarkParallelGetOrSetDistinctMiss(b, NewLRU[int, int](100_000))
+}
+
+func BenchmarkLFU_Parallel_GetOrSetDistinctMiss(b *testing.B) {
+	benchmarkParallelGetOrSetDistinctMiss(b, NewLFU[int, int](100_000))
+}
+
+func BenchmarkMCache_Parallel_GetOrSetDistinctMiss(b *testing.B) {
+	benchmarkParallelGetOrSetDistinctMiss(b, NewManual[int, int](100_000, 0))
+}
+
+func BenchmarkLRU_Parallel_GetOrSetHotKey(b *testing.B) {
+	benchmarkParallelGetOrSetHotKey(b, NewLRU[int, int](100_000))
+}
+
+func BenchmarkLFU_Parallel_GetOrSetHotKey(b *testing.B) {
+	benchmarkParallelGetOrSetHotKey(b, NewLFU[int, int](100_000))
+}
+
+func BenchmarkMCache_Parallel_GetOrSetHotKey(b *testing.B) {
+	benchmarkParallelGetOrSetHotKey(b, NewManual[int, int](100_000, 0))
 }
