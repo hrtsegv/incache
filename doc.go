@@ -5,8 +5,9 @@
 // Three eviction policies are provided - LRUCache, LFUCache and MCache
 // (manual/no eviction) - all implementing the shared Cache interface, so
 // application code can depend on Cache and swap the underlying policy
-// without other changes. All three are generic over comparable keys and
-// any value type, support optional per-entry TTLs, and are safe for
+// without other changes. NoopCache also implements Cache for explicitly
+// disabling storage while retaining the same API. All cache types are
+// generic over comparable keys and any value type, and are safe for
 // concurrent use; larger caches are internally sharded to reduce lock
 // contention (see the LRUCache, LFUCache and MCache doc comments for the
 // tradeoffs that come with sharding).
@@ -18,4 +19,10 @@
 // NotFoundSet/NotFoundSetWithTimeout return false, Get always misses,
 // NewManual starts no background sweeper, and GetOrSet/GetOrSetWithTimeout
 // still run and coalesce the loader function without caching its result.
+//
+// # No-op cache
+//
+// NewNoop explicitly disables caching and behaves like NewLRU(0). Its
+// GetOrSet methods still coalesce concurrent loads for the same key, so
+// switching between the two never changes the load on a backend.
 package incache

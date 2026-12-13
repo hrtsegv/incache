@@ -5,6 +5,7 @@ A high-performance, thread-safe in-memory cache library for Go. Designed to be e
 ### Features
 
 - **Multiple eviction policies**: LRU (Least Recently Used), LFU (Least Frequently Used), and Manual (no automatic eviction policy)
+- **Explicit cache disabling**: `NoopCache` preserves the cache API and coalesces concurrent `GetOrSet` loads without storing values
 - **O(1) operations**: Both LRU and LFU implementations provide constant-time Get, Set, and Delete operations
 - **Sharded for scale**: Larger caches are internally split into shards, each with its own lock, to reduce contention under concurrent access
 - **Thread-safe**: All cache types are safe for concurrent use
@@ -28,6 +29,7 @@ Requires Go 1.25 or later (the module pins `go 1.25.5`) - sharding uses `hash/ma
 | `LRUCache` | Least Recently Used | General purpose caching where recent items are more likely to be accessed again |
 | `LFUCache` | Least Frequently Used | Caching where frequently accessed items should be retained |
 | `MCache` | Manual/Random | Simple caching with background expiration cleanup |
+| `NoopCache` | None | Explicitly disable storage while retaining the cache API and `GetOrSet` load coalescing |
 
 ### Example
 
@@ -206,8 +208,8 @@ All cache types provide the following methods:
 | `Purge()` | Removes all entries (cache remains usable) |
 | `Count()` | Returns count of non-expired entries |
 | `Len()` | Returns total count (including expired) |
-| `Stats()` | Returns a cumulative snapshot (summed across shards, not atomic across shards) of `Hits`, `Misses` (counted by `Get` and `GetOrSet`/`GetOrSetWithTimeout` entry lookups, including expired entries; `Peek`/`Contains` do not count), and capacity `Evictions` (expirations excluded; `Purge` does not reset; size-0 caches always report zeros) |
-| `Stats.HitRate()` | Returns `Hits / (Hits + Misses)` as a `float64`, or 0 if there have been no lookups; it follows the `Stats` counting rules, so `Peek` and `Contains` are not lookups and size-0 caches always report 0 |
+| `Stats()` | Returns a cumulative snapshot (summed across shards, not atomic across shards) of `Hits`, `Misses` (counted by `Get` and `GetOrSet`/`GetOrSetWithTimeout` entry lookups, including expired entries; `Peek`/`Contains` do not count), and capacity `Evictions` (expirations excluded; `Purge` does not reset; size-0 and no-op caches always report zeros) |
+| `Stats.HitRate()` | Returns `Hits / (Hits + Misses)` as a `float64`, or 0 if there have been no lookups; it follows the `Stats` counting rules, so `Peek` and `Contains` are not lookups and size-0 and no-op caches always report 0 |
 
 Additional methods for `MCache`:
 | Method | Description |
@@ -223,6 +225,24 @@ Passing `size == 0` to `NewLRU`, `NewLFU`, or `NewManual` creates a cache that s
 - `GetOrSet` and `GetOrSetWithTimeout` still run and coalesce the loader function, but nothing is cached.
 - `NewManual(0, interval)` starts no background sweeper goroutine.
 - `Stats()` always reports all zeros (`Hits=0, Misses=0, Evictions=0`).
+
+### No-op cache
+
+Use `NewNoop` when you want to explicitly disable caching while keeping code
+working against the same `Cache` interface—for example, when a configuration
+switch should turn caching off without changing the cache implementation. It
+behaves identically to `NewLRU(0)`, which is useful when an existing cache
+constructor already accepts a zero size.
+
+`GetOrSet` and `GetOrSetWithTimeout` still run their loader and coalesce
+concurrent calls for the same key; sequential calls run the loader each time,
+and no result is stored. The timeout is ignored. This means switching between
+`NoopCache` and a size-0 cache does not change the load placed on a backend.
+
+`NoopCache`'s zero value is usable. Use the pointer returned by `NewNoop`;
+because the cache contains a mutex through its flight group, do not copy it
+after first use. Unlike `MCache`, `NoopCache` has no background goroutine and
+does not need `Close`.
 
 ### Performance
 
