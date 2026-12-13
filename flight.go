@@ -43,12 +43,13 @@ func (g *flightGroup[K, V]) do(k K, fn func() (V, error)) (V, error) {
 	g.m[k] = c
 	g.mu.Unlock()
 
+	defer func() {
+		g.mu.Lock()
+		delete(g.m, k)
+		g.mu.Unlock()
+		c.wg.Done()
+	}()
+
 	c.val, c.err = fn()
-	c.wg.Done()
-
-	g.mu.Lock()
-	delete(g.m, k)
-	g.mu.Unlock()
-
 	return c.val, c.err
 }

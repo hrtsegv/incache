@@ -257,3 +257,41 @@ func TestLRU_GetOrSetWithTimeout_ExpiredKeyRecomputes(t *testing.T) {
 		t.Errorf("expected fn to be called twice (miss, then miss again after expiry), got %d", calls)
 	}
 }
+
+func TestLRU_GetOrSet_PanicDoesNotHangSubsequentCall(t *testing.T) {
+	c := NewLRU[string, string](10)
+
+	var panicked any
+	func() {
+		defer func() {
+			panicked = recover()
+		}()
+		_, _ = c.GetOrSet("key1", func() (string, error) {
+			panic("boom")
+		})
+	}()
+	if panicked == nil {
+		t.Fatalf("expected first GetOrSet to panic")
+	}
+
+	type result struct {
+		val string
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		v, err := c.GetOrSet("key1", func() (string, error) {
+			return "recovered", nil
+		})
+		done <- result{val: v, err: err}
+	}()
+
+	select {
+	case res := <-done:
+		if res.err != nil || res.val != "recovered" {
+			t.Fatalf("second GetOrSet: got (%q, %v), want (recovered, nil)", res.val, res.err)
+		}
+	case <-time.After(100 * time.Millisecond):
+		t.Fatal("second GetOrSet hung after first fn panicked")
+	}
+}
