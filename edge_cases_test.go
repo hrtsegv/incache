@@ -548,3 +548,117 @@ func TestStats_AllPolicies(t *testing.T) {
 		})
 	}
 }
+
+func TestGetOrSetStats_AllPolicies(t *testing.T) {
+	factories := []struct {
+		name string
+		new  func(size int) Cache[string, int]
+	}{
+		{"LRU", func(size int) Cache[string, int] { return NewLRU[string, int](size) }},
+		{"LFU", func(size int) Cache[string, int] { return NewLFU[string, int](size) }},
+		{"MCache", func(size int) Cache[string, int] { return NewManual[string, int](size, 0) }},
+	}
+
+	for _, f := range factories {
+		t.Run(f.name, func(t *testing.T) {
+			// Sequential miss then hit: GetOrSet.
+			c := f.new(10)
+			if v, err := c.GetOrSet("k", func() (int, error) { return 42, nil }); err != nil || v != 42 {
+				t.Fatalf("GetOrSet miss = (%d, %v), want (42, nil)", v, err)
+			}
+			if v, err := c.GetOrSet("k", func() (int, error) { return 99, nil }); err != nil || v != 42 {
+				t.Fatalf("GetOrSet hit = (%d, %v), want (42, nil)", v, err)
+			}
+			if st := c.Stats(); st.Hits != 1 || st.Misses != 1 {
+				t.Errorf("GetOrSet seq Stats = %+v, want Hits=1 Misses=1", st)
+			}
+
+			// Sequential miss then hit: GetOrSetWithTimeout.
+			ct := f.new(10)
+			if v, err := ct.GetOrSetWithTimeout("k", func() (int, error) { return 42, nil }, time.Minute); err != nil || v != 42 {
+				t.Fatalf("GetOrSetWithTimeout miss = (%d, %v), want (42, nil)", v, err)
+			}
+			if v, err := ct.GetOrSetWithTimeout("k", func() (int, error) { return 99, nil }, time.Minute); err != nil || v != 42 {
+				t.Fatalf("GetOrSetWithTimeout hit = (%d, %v), want (42, nil)", v, err)
+			}
+			if st := ct.Stats(); st.Hits != 1 || st.Misses != 1 {
+				t.Errorf("GetOrSetWithTimeout seq Stats = %+v, want Hits=1 Misses=1", st)
+			}
+
+			// 20 concurrent calls for one missing key: Misses=20, loader runs once.
+			for _, withTTL := range []bool{false, true} {
+				cc := f.new(10)
+				const callers = 20
+				var loads atomic.Int32
+				entered := make(chan struct{})
+				release := make(chan struct{})
+				var startWG, doneWG sync.WaitGroup
+				startWG.Add(callers)
+				doneWG.Add(callers)
+
+				for g := 0; g < callers; g++ {
+					go func() {
+						defer doneWG.Done()
+						startWG.Done()
+						loader := func() (int, error) {
+							loads.Add(1)
+							close(entered)
+							<-release
+							return 7, nil
+						}
+						var (
+							v   int
+							err error
+						)
+						if withTTL {
+							v, err = cc.GetOrSetWithTimeout("burst", loader, time.Minute)
+						} else {
+							v, err = cc.GetOrSet("burst", loader)
+						}
+						if err != nil || v != 7 {
+							t.Errorf("concurrent GetOrSet = (%d, %v), want (7, nil)", v, err)
+						}
+					}()
+				}
+
+				startWG.Wait()
+				<-entered
+				time.Sleep(10 * time.Millisecond)
+				close(release)
+				doneWG.Wait()
+
+				if got := loads.Load(); got != 1 {
+					t.Errorf("withTTL=%v: loader calls = %d, want 1", withTTL, got)
+				}
+				if st := cc.Stats(); st.Hits != 0 || st.Misses != callers {
+					t.Errorf("withTTL=%v: burst Stats = %+v, want Hits=0 Misses=%d", withTTL, st, callers)
+				}
+			}
+
+			// Loader returning error counts exactly one miss and caches nothing.
+			ce := f.new(10)
+			sentinel := errors.New("boom")
+			if _, err := ce.GetOrSet("err", func() (int, error) { return 0, sentinel }); !errors.Is(err, sentinel) {
+				t.Fatalf("GetOrSet err = %v, want %v", err, sentinel)
+			}
+			if _, err := ce.GetOrSetWithTimeout("errttl", func() (int, error) { return 0, sentinel }, time.Minute); !errors.Is(err, sentinel) {
+				t.Fatalf("GetOrSetWithTimeout err = %v, want %v", err, sentinel)
+			}
+			if ce.Len() != 0 {
+				t.Errorf("Len() after error = %d, want 0", ce.Len())
+			}
+			if st := ce.Stats(); st.Hits != 0 || st.Misses != 2 {
+				t.Errorf("error Stats = %+v, want Hits=0 Misses=2", st)
+			}
+
+			// GetOrSet at size 0 leaves Stats at all zeros.
+			z := f.new(0)
+			if v, err := z.GetOrSet("k", func() (int, error) { return 1, nil }); err != nil || v != 1 {
+				t.Fatalf("size-0 GetOrSet = (%d, %v), want (1, nil)", v, err)
+			}
+			if st := z.Stats(); st != (Stats{}) {
+				t.Errorf("size-0 GetOrSet Stats = %+v, want all zeros", st)
+			}
+		})
+	}
+}

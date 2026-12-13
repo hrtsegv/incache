@@ -350,7 +350,7 @@ func (c *LFUCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
 	}
 
 	return c.flight.do(k, func() (V, error) {
-		if v, ok := c.Get(k); ok {
+		if v, ok := c.Peek(k); ok {
 			return v, nil
 		}
 
@@ -372,7 +372,7 @@ func (c *LFUCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout 
 	}
 
 	return c.flight.do(k, func() (V, error) {
-		if v, ok := c.Get(k); ok {
+		if v, ok := c.Peek(k); ok {
 			return v, nil
 		}
 

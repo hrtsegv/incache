@@ -207,6 +207,10 @@ func (s *mcacheShard[K, V]) notFoundSet(k K, v V, timeout time.Duration) bool {
 // If the key is not found or has expired, it returns (zero value of V, false).
 // Otherwise, it returns (value, true).
 func (c *MCache[K, V]) Get(k K) (v V, b bool) {
+	if c.size == 0 {
+		return
+	}
+
 	return c.shardFor(k).get(k)
 }
 
@@ -274,7 +278,7 @@ func (c *MCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
 	}
 
 	return c.flight.do(k, func() (V, error) {
-		if v, ok := c.Get(k); ok {
+		if v, ok := c.Peek(k); ok {
 			return v, nil
 		}
 
@@ -296,7 +300,7 @@ func (c *MCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout ti
 	}
 
 	return c.flight.do(k, func() (V, error) {
-		if v, ok := c.Get(k); ok {
+		if v, ok := c.Peek(k); ok {
 			return v, nil
 		}
 
