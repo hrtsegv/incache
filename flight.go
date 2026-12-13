@@ -1,6 +1,40 @@
 package incache
 
-import "sync"
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"runtime"
+	"runtime/debug"
+	"sync"
+)
+
+var errGoexit = errors.New("runtime.Goexit was called")
+
+type panicError struct {
+	value any
+	stack []byte
+}
+
+func (p *panicError) Error() string {
+	return fmt.Sprintf("%v\n\n%s", p.value, p.stack)
+}
+
+func (p *panicError) Unwrap() error {
+	err, ok := p.value.(error)
+	if !ok {
+		return nil
+	}
+	return err
+}
+
+func newPanicError(value any) error {
+	stack := debug.Stack()
+	if line := bytes.IndexByte(stack, '\n'); line >= 0 {
+		stack = stack[line+1:]
+	}
+	return &panicError{value: value, stack: stack}
+}
 
 // call represents an in-flight or completed invocation of a GetOrSet
 // compute function for one key.
@@ -32,6 +66,12 @@ func (g *flightGroup[K, V]) do(k K, fn func() (V, error)) (V, error) {
 	if c, ok := g.m[k]; ok {
 		g.mu.Unlock()
 		c.wg.Wait()
+		if err, ok := c.err.(*panicError); ok {
+			panic(err)
+		}
+		if c.err == errGoexit {
+			runtime.Goexit()
+		}
 		return c.val, c.err
 	}
 
@@ -43,13 +83,26 @@ func (g *flightGroup[K, V]) do(k K, fn func() (V, error)) (V, error) {
 	g.m[k] = c
 	g.mu.Unlock()
 
+	normalReturn := false
 	defer func() {
+		panicValue := recover()
+		if panicValue != nil {
+			c.err = newPanicError(panicValue)
+		} else if !normalReturn {
+			c.err = errGoexit
+		}
+
 		g.mu.Lock()
 		delete(g.m, k)
-		g.mu.Unlock()
 		c.wg.Done()
+		g.mu.Unlock()
+
+		if panicValue != nil {
+			panic(c.err)
+		}
 	}()
 
 	c.val, c.err = fn()
+	normalReturn = true
 	return c.val, c.err
 }
