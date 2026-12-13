@@ -30,7 +30,7 @@ type lruEntry[K comparable, V any] struct {
 // the whole cache, so they are not an atomic snapshot under concurrent
 // writes, matching the pre-sharding behavior at the single-map level.
 type LRUCache[K comparable, V any] struct {
-	size   uint
+	size   int
 	shards []*lruShard[K, V]
 	flight flightGroup[K, V]
 }
@@ -40,7 +40,7 @@ type LRUCache[K comparable, V any] struct {
 // introduced; LRUCache just routes each key to one of these by hash.
 type lruShard[K comparable, V any] struct {
 	mu   sync.Mutex
-	size uint
+	size int
 	m    map[K]*lruEntry[K, V]
 	// head is the most recently used entry. The list is circular, so
 	// head.prev is the least recently used entry - the eviction candidate -
@@ -51,13 +51,17 @@ type lruShard[K comparable, V any] struct {
 }
 
 // NewLRU creates a new LRU cache with the specified maximum size.
+// It panics if size is negative.
 //
 // A size of 0 creates a cache that stores nothing (it does not mean unlimited):
 // Set, SetWithTimeout, NotFoundSet and NotFoundSetWithTimeout are no-ops
 // (NotFoundSet and NotFoundSetWithTimeout return false), Get always misses, and
 // GetOrSet / GetOrSetWithTimeout still run and coalesce the loader function
 // without caching its result.
-func NewLRU[K comparable, V any](size uint) *LRUCache[K, V] {
+func NewLRU[K comparable, V any](size int) *LRUCache[K, V] {
+	if size < 0 {
+		panic("incache: negative cache size")
+	}
 	n := numShardsFor(size)
 	sizes := shardSizes(size, n)
 	shards := make([]*lruShard[K, V], n)
@@ -67,7 +71,7 @@ func NewLRU[K comparable, V any](size uint) *LRUCache[K, V] {
 	return &LRUCache[K, V]{size: size, shards: shards}
 }
 
-func newLRUShard[K comparable, V any](size uint) *lruShard[K, V] {
+func newLRUShard[K comparable, V any](size int) *lruShard[K, V] {
 	return &lruShard[K, V]{
 		size: size,
 		m:    make(map[K]*lruEntry[K, V]),
@@ -407,7 +411,7 @@ func (s *lruShard[K, V]) set(k K, v V, exp time.Duration) {
 		return
 	}
 
-	if uint(len(s.m)) >= s.size {
+	if len(s.m) >= s.size {
 		s.evict(1)
 	}
 

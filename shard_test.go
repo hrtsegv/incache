@@ -7,7 +7,7 @@ func TestNumShardsFor_SmallSizesUseOneShard(t *testing.T) {
 	// eviction order and locking behavior stay identical to the
 	// pre-sharding implementation - this is what keeps all the small-cache
 	// tests (LRU/LFU eviction order, MCache eviction, etc.) valid.
-	for _, size := range []uint{0, 1, 2, 5, 10, 100, shardingThreshold - 1} {
+	for _, size := range []int{0, 1, 2, 5, 10, 100, shardingThreshold - 1} {
 		if n := numShardsFor(size); n != 1 {
 			t.Errorf("numShardsFor(%d) = %d, want 1 (below sharding threshold %d)", size, n, shardingThreshold)
 		}
@@ -15,7 +15,7 @@ func TestNumShardsFor_SmallSizesUseOneShard(t *testing.T) {
 }
 
 func TestNumShardsFor_LargeSizesShard(t *testing.T) {
-	for _, size := range []uint{shardingThreshold, shardingThreshold + 1, 100_000, 10_000_000} {
+	for _, size := range []int{shardingThreshold, shardingThreshold + 1, 100_000, 10_000_000} {
 		if n := numShardsFor(size); n <= 1 {
 			t.Errorf("numShardsFor(%d) = %d, want > 1 (at/above sharding threshold %d)", size, n, shardingThreshold)
 		}
@@ -30,7 +30,7 @@ func TestNumShardsFor_NeverExceedsMaxShards(t *testing.T) {
 
 func TestShardSizes_SumsToTotal(t *testing.T) {
 	for _, tc := range []struct {
-		size uint
+		size int
 		n    int
 	}{
 		{0, 1}, {1, 1}, {10, 1}, {1024, 32}, {1025, 32}, {1030, 7}, {7, 16},
@@ -40,7 +40,7 @@ func TestShardSizes_SumsToTotal(t *testing.T) {
 			t.Fatalf("shardSizes(%d, %d): got %d entries, want %d", tc.size, tc.n, len(sizes), tc.n)
 		}
 
-		var sum uint
+		var sum int
 		for _, s := range sizes {
 			sum += s
 		}
@@ -96,7 +96,7 @@ func TestShardIndexFor_InRangeAndDistributed(t *testing.T) {
 }
 
 func TestShardSizes_AllPositiveForNonZeroTotal(t *testing.T) {
-	sizes := []uint{
+	sizes := []int{
 		1, 2, 3, 7, 10,
 		shardingThreshold - 1, shardingThreshold, shardingThreshold + 1,
 		maxShards * 2, 10_000, 100_000, 1 << 20, 1 << 40,

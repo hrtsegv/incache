@@ -32,7 +32,7 @@ type lfuEntry[K comparable, V any] struct {
 // the whole cache, so they are not an atomic snapshot under concurrent
 // writes, matching the pre-sharding behavior at the single-map level.
 type LFUCache[K comparable, V any] struct {
-	size   uint
+	size   int
 	shards []*lfuShard[K, V]
 	flight flightGroup[K, V]
 }
@@ -43,7 +43,7 @@ type LFUCache[K comparable, V any] struct {
 // hash.
 type lfuShard[K comparable, V any] struct {
 	mu    sync.Mutex
-	size  uint
+	size  int
 	items map[K]*lfuEntry[K, V]
 	// freqHeads maps a frequency to the head of that frequency's circular
 	// list of entries. The list is circular, so head.prev is its tail: the
@@ -63,13 +63,17 @@ type lfuShard[K comparable, V any] struct {
 }
 
 // NewLFU creates a new LFU cache with the specified maximum size.
+// It panics if size is negative.
 //
 // A size of 0 creates a cache that stores nothing (it does not mean unlimited):
 // Set, SetWithTimeout, NotFoundSet and NotFoundSetWithTimeout are no-ops
 // (NotFoundSet and NotFoundSetWithTimeout return false), Get always misses, and
 // GetOrSet / GetOrSetWithTimeout still run and coalesce the loader function
 // without caching its result.
-func NewLFU[K comparable, V any](size uint) *LFUCache[K, V] {
+func NewLFU[K comparable, V any](size int) *LFUCache[K, V] {
+	if size < 0 {
+		panic("incache: negative cache size")
+	}
 	n := numShardsFor(size)
 	sizes := shardSizes(size, n)
 	shards := make([]*lfuShard[K, V], n)
@@ -79,7 +83,7 @@ func NewLFU[K comparable, V any](size uint) *LFUCache[K, V] {
 	return &LFUCache[K, V]{size: size, shards: shards}
 }
 
-func newLFUShard[K comparable, V any](size uint) *lfuShard[K, V] {
+func newLFUShard[K comparable, V any](size int) *lfuShard[K, V] {
 	return &lfuShard[K, V]{
 		size:      size,
 		items:     make(map[K]*lfuEntry[K, V]),
@@ -205,7 +209,7 @@ func (s *lfuShard[K, V]) set(key K, value V, exp time.Duration) {
 	}
 
 	// Evict if at capacity
-	if uint(len(s.items)) >= s.size {
+	if len(s.items) >= s.size {
 		s.evict(1)
 	}
 

@@ -40,14 +40,14 @@ type cacheLinePad struct {
 //
 // The result is always a power of two, which is what lets shardIndexFor
 // reduce a hash with a mask instead of a division.
-func numShardsFor(size uint) int {
+func numShardsFor(size int) int {
 	if size < shardingThreshold {
 		return 1
 	}
 
 	target := runtime.GOMAXPROCS(0) * 4
 	shards := 1
-	for shards < target && shards < maxShards && uint(shards*2) <= size {
+	for shards < target && shards < maxShards && shards*2 <= size {
 		shards <<= 1
 	}
 	return shards
@@ -56,13 +56,13 @@ func numShardsFor(size uint) int {
 // shardSizes splits size as evenly as possible across n shards. The
 // remainder is distributed across the first shards so the returned sizes
 // always sum to exactly size.
-func shardSizes(size uint, n int) []uint {
-	sizes := make([]uint, n)
-	base := size / uint(n)
-	rem := size % uint(n)
+func shardSizes(size int, n int) []int {
+	sizes := make([]int, n)
+	base := size / n
+	rem := size % n
 	for i := range sizes {
 		sizes[i] = base
-		if uint(i) < rem {
+		if i < rem {
 			sizes[i]++
 		}
 	}

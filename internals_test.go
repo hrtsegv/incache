@@ -232,7 +232,7 @@ func TestMCache_EvictionPrefersExpired(t *testing.T) {
 // on: it reduces a hash with a mask, which is only equivalent to a modulo
 // when the shard count is a power of two.
 func TestNumShardsFor_AlwaysPowerOfTwo(t *testing.T) {
-	for _, size := range []uint{
+	for _, size := range []int{
 		0, 1, 2, 7, 100, shardingThreshold - 1, shardingThreshold,
 		shardingThreshold + 1, 5000, 100_000, 10_000_000, 1 << 40,
 	} {

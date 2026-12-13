@@ -34,7 +34,7 @@ func TestLRU_Sharded_Concurrent(t *testing.T) {
 	}
 	wg.Wait()
 
-	if l := c.Len(); uint(l) > largeCacheSize {
+	if l := c.Len(); l > largeCacheSize {
 		t.Errorf("Len() = %d, must not exceed configured size %d", l, largeCacheSize)
 	}
 	if count := c.Count(); count > c.Len() {
@@ -69,7 +69,7 @@ func TestLFU_Sharded_Concurrent(t *testing.T) {
 	}
 	wg.Wait()
 
-	if l := c.Len(); uint(l) > largeCacheSize {
+	if l := c.Len(); l > largeCacheSize {
 		t.Errorf("Len() = %d, must not exceed configured size %d", l, largeCacheSize)
 	}
 	if count := c.Count(); count > c.Len() {
@@ -104,7 +104,7 @@ func TestMCache_Sharded_Concurrent(t *testing.T) {
 	}
 	wg.Wait()
 
-	if l := c.Len(); uint(l) > largeCacheSize {
+	if l := c.Len(); l > largeCacheSize {
 		t.Errorf("Len() = %d, must not exceed configured size %d", l, largeCacheSize)
 	}
 	if count := c.Count(); count > c.Len() {

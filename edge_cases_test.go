@@ -395,3 +395,19 @@ func TestSizeZero_MCache_NoGoroutineAndCloseIdempotent(t *testing.T) {
 		t.Errorf("Get after Close returned ok=true")
 	}
 }
+
+func TestNegativeSizePanics(t *testing.T) {
+	assertPanics := func(name string, fn func()) {
+		t.Helper()
+		defer func() {
+			if r := recover(); r == nil {
+				t.Errorf("%s: expected panic on negative size, got none", name)
+			}
+		}()
+		fn()
+	}
+
+	assertPanics("NewLRU(-1)", func() { NewLRU[string, int](-1) })
+	assertPanics("NewLFU(-1)", func() { NewLFU[string, int](-1) })
+	assertPanics("NewManual(-1)", func() { NewManual[string, int](-1, 0) })
+}

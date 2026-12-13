@@ -21,7 +21,7 @@ import (
 // under concurrent writes, matching the pre-sharding behavior at the
 // single-map level.
 type MCache[K comparable, V any] struct {
-	size         uint
+	size         int
 	shards       []*mcacheShard[K, V]
 	stopCh       chan struct{} // Channel to signal timeout goroutine to stop
 	timeInterval time.Duration // Time interval to sleep the goroutine that checks for expired keys
@@ -34,7 +34,7 @@ type MCache[K comparable, V any] struct {
 // introduced; MCache just routes each key to one of these by hash.
 type mcacheShard[K comparable, V any] struct {
 	mu   sync.Mutex
-	size uint
+	size int
 	m    map[K]valueWithTimeout[V] // where the key-value pairs are stored
 
 	_ cacheLinePad
@@ -47,14 +47,17 @@ type valueWithTimeout[V any] struct {
 
 // NewManual creates a new MCache with the specified maximum size and
 // background expiration sweep interval (a non-positive interval disables the
-// background goroutine).
+// background goroutine). It panics if size is negative.
 //
 // A size of 0 creates a cache that stores nothing (it does not mean unlimited)
 // and starts no background goroutine: Set, SetWithTimeout, NotFoundSet and
 // NotFoundSetWithTimeout are no-ops (NotFoundSet and NotFoundSetWithTimeout
 // return false), Get always misses, and GetOrSet / GetOrSetWithTimeout still
 // run and coalesce the loader function without caching its result.
-func NewManual[K comparable, V any](size uint, timeInterval time.Duration) *MCache[K, V] {
+func NewManual[K comparable, V any](size int, timeInterval time.Duration) *MCache[K, V] {
+	if size < 0 {
+		panic("incache: negative cache size")
+	}
 	n := numShardsFor(size)
 	sizes := shardSizes(size, n)
 	shards := make([]*mcacheShard[K, V], n)
@@ -74,7 +77,7 @@ func NewManual[K comparable, V any](size uint, timeInterval time.Duration) *MCac
 	return c
 }
 
-func newMCacheShard[K comparable, V any](size uint) *mcacheShard[K, V] {
+func newMCacheShard[K comparable, V any](size int) *mcacheShard[K, V] {
 	return &mcacheShard[K, V]{
 		size: size,
 		m:    make(map[K]valueWithTimeout[V]),
@@ -153,7 +156,7 @@ func (s *mcacheShard[K, V]) set(k K, v V, timeout time.Duration) {
 		return
 	}
 
-	if uint(len(s.m)) >= s.size {
+	if len(s.m) >= s.size {
 		s.evictOne()
 	}
 
@@ -186,7 +189,7 @@ func (s *mcacheShard[K, V]) notFoundSet(k K, v V, timeout time.Duration) bool {
 		expireAt = time.Now().Add(timeout).UnixNano()
 	}
 
-	if uint(len(s.m)) >= s.size {
+	if len(s.m) >= s.size {
 		s.evictOne()
 	}
 
