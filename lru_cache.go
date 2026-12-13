@@ -51,7 +51,12 @@ type lruShard[K comparable, V any] struct {
 }
 
 // NewLRU creates a new LRU cache with the specified maximum size.
-// If size is 0, the cache will not store any items.
+//
+// A size of 0 creates a cache that stores nothing (it does not mean unlimited):
+// Set, SetWithTimeout, NotFoundSet and NotFoundSetWithTimeout are no-ops
+// (NotFoundSet and NotFoundSetWithTimeout return false), Get always misses, and
+// GetOrSet / GetOrSetWithTimeout still run and coalesce the loader function
+// without caching its result.
 func NewLRU[K comparable, V any](size uint) *LRUCache[K, V] {
 	n := numShardsFor(size)
 	sizes := shardSizes(size, n)
@@ -132,6 +137,11 @@ func (s *lruShard[K, V]) removeEntry(e *lruEntry[K, V]) {
 // If the key is not found or has expired, it returns (zero value of V, false).
 // Otherwise, it returns (value, true).
 func (c *LRUCache[K, V]) Get(k K) (V, bool) {
+	if c.size == 0 {
+		var zero V
+		return zero, false
+	}
+
 	return c.shardFor(k).get(k)
 }
 
@@ -178,11 +188,19 @@ func (s *lruShard[K, V]) getAllInto(m map[K]V) {
 
 // Set adds the key-value pair to the cache.
 func (c *LRUCache[K, V]) Set(k K, v V) {
+	if c.size == 0 {
+		return
+	}
+
 	c.shardFor(k).setLocked(k, v, 0)
 }
 
 // SetWithTimeout adds the key-value pair to the cache with a specified expiration time.
 func (c *LRUCache[K, V]) SetWithTimeout(k K, v V, t time.Duration) {
+	if c.size == 0 {
+		return
+	}
+
 	c.shardFor(k).setLocked(k, v, t)
 }
 
@@ -196,6 +214,10 @@ func (s *lruShard[K, V]) setLocked(k K, v V, exp time.Duration) {
 // NotFoundSet adds the key-value pair to the cache only if the key does not exist or is expired.
 // It returns true if the key was added to the cache, otherwise false.
 func (c *LRUCache[K, V]) NotFoundSet(k K, v V) bool {
+	if c.size == 0 {
+		return false
+	}
+
 	return c.shardFor(k).notFoundSet(k, v, 0)
 }
 
@@ -203,6 +225,10 @@ func (c *LRUCache[K, V]) NotFoundSet(k K, v V) bool {
 // It sets an expiration time for the key-value pair.
 // It returns true if the key was added to the cache, otherwise false.
 func (c *LRUCache[K, V]) NotFoundSetWithTimeout(k K, v V, t time.Duration) bool {
+	if c.size == 0 {
+		return false
+	}
+
 	return c.shardFor(k).notFoundSet(k, v, t)
 }
 
@@ -369,10 +395,6 @@ func (s *lruShard[K, V]) len() int {
 
 // set assumes s.mu is already held by the caller.
 func (s *lruShard[K, V]) set(k K, v V, exp time.Duration) {
-	if s.size == 0 {
-		return
-	}
-
 	var expireAt int64
 	if exp > 0 {
 		expireAt = time.Now().Add(exp).UnixNano()

@@ -210,6 +210,15 @@ Additional methods for `MCache`:
 |--------|-------------|
 | `Close()` | Stops background goroutine and clears cache |
 
+#### Zero Size
+
+Passing `size == 0` to `NewLRU`, `NewLFU`, or `NewManual` creates a cache that stores nothing (it does **not** mean unlimited capacity):
+
+- `Set` and `SetWithTimeout` are no-ops, and `Get` always returns `(zero, false)`.
+- `NotFoundSet` and `NotFoundSetWithTimeout` store nothing and return `false`.
+- `GetOrSet` and `GetOrSetWithTimeout` still run and coalesce the loader function, but nothing is cached.
+- `NewManual(0, interval)` starts no background sweeper goroutine.
+
 ### Performance
 
 - **LRU Cache**: O(1) for Get, Set, Delete, using a hashmap plus an intrusive doubly linked list

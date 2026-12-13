@@ -362,3 +362,33 @@ func BenchmarkMCache_Parallel_Large_Get(b *testing.B) {
 		}
 	})
 }
+
+// Zero-size parallel benchmarks
+
+func BenchmarkLRU_ZeroSize_Parallel_SetGet(b *testing.B) {
+	cache := NewLRU[int, int](0)
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		i := 0
+		for pb.Next() {
+			cache.Set(i, i)
+			cache.Get(i)
+			i++
+		}
+	})
+}
+
+func BenchmarkLFU_ZeroSize_Parallel_SetGet(b *testing.B) {
+	cache := NewLFU[int, int](0)
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		i := 0
+		for pb.Next() {
+			cache.Set(i, i)
+			cache.Get(i)
+			i++
+		}
+	})
+}

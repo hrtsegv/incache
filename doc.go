@@ -10,4 +10,12 @@
 // concurrent use; larger caches are internally sharded to reduce lock
 // contention (see the LRUCache, LFUCache and MCache doc comments for the
 // tradeoffs that come with sharding).
+//
+// # Zero size
+//
+// Passing size 0 to NewLRU, NewLFU, or NewManual creates a cache that stores
+// nothing; it does not mean unlimited capacity. Writes are no-ops,
+// NotFoundSet/NotFoundSetWithTimeout return false, Get always misses,
+// NewManual starts no background sweeper, and GetOrSet/GetOrSetWithTimeout
+// still run and coalesce the loader function without caching its result.
 package incache

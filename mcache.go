@@ -45,9 +45,15 @@ type valueWithTimeout[V any] struct {
 	expireAt int64 // Unix nano timestamp, 0 means no expiration
 }
 
-// NewManual creates a new cache instance with optional configuration provided by the specified options.
-// The cache starts a background goroutine to periodically check for expired keys based on the configured time interval.
-// If size is 0, the cache will not store any items.
+// NewManual creates a new MCache with the specified maximum size and
+// background expiration sweep interval (a non-positive interval disables the
+// background goroutine).
+//
+// A size of 0 creates a cache that stores nothing (it does not mean unlimited)
+// and starts no background goroutine: Set, SetWithTimeout, NotFoundSet and
+// NotFoundSetWithTimeout are no-ops (NotFoundSet and NotFoundSetWithTimeout
+// return false), Get always misses, and GetOrSet / GetOrSetWithTimeout still
+// run and coalesce the loader function without caching its result.
 func NewManual[K comparable, V any](size uint, timeInterval time.Duration) *MCache[K, V] {
 	n := numShardsFor(size)
 	sizes := shardSizes(size, n)

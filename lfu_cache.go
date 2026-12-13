@@ -63,7 +63,12 @@ type lfuShard[K comparable, V any] struct {
 }
 
 // NewLFU creates a new LFU cache with the specified maximum size.
-// If size is 0, the cache will not store any items.
+//
+// A size of 0 creates a cache that stores nothing (it does not mean unlimited):
+// Set, SetWithTimeout, NotFoundSet and NotFoundSetWithTimeout are no-ops
+// (NotFoundSet and NotFoundSetWithTimeout return false), Get always misses, and
+// GetOrSet / GetOrSetWithTimeout still run and coalesce the loader function
+// without caching its result.
 func NewLFU[K comparable, V any](size uint) *LFUCache[K, V] {
 	n := numShardsFor(size)
 	sizes := shardSizes(size, n)
@@ -161,11 +166,19 @@ func (s *lfuShard[K, V]) updateMinFreq() {
 
 // Set adds the key-value pair to the cache.
 func (c *LFUCache[K, V]) Set(key K, value V) {
+	if c.size == 0 {
+		return
+	}
+
 	c.shardFor(key).setLocked(key, value, 0)
 }
 
 // SetWithTimeout adds the key-value pair to the cache with a specified expiration time.
 func (c *LFUCache[K, V]) SetWithTimeout(key K, value V, exp time.Duration) {
+	if c.size == 0 {
+		return
+	}
+
 	c.shardFor(key).setLocked(key, value, exp)
 }
 
@@ -178,10 +191,6 @@ func (s *lfuShard[K, V]) setLocked(key K, value V, exp time.Duration) {
 
 // set assumes s.mu is already held by the caller.
 func (s *lfuShard[K, V]) set(key K, value V, exp time.Duration) {
-	if s.size == 0 {
-		return
-	}
-
 	var expireAt int64
 	if exp > 0 {
 		expireAt = time.Now().Add(exp).UnixNano()
@@ -216,6 +225,10 @@ func (s *lfuShard[K, V]) set(key K, value V, exp time.Duration) {
 // If the key is not found or has expired, it returns (zero value of V, false).
 // Otherwise, it returns (value, true).
 func (c *LFUCache[K, V]) Get(key K) (v V, b bool) {
+	if c.size == 0 {
+		return
+	}
+
 	return c.shardFor(key).get(key)
 }
 
@@ -241,6 +254,10 @@ func (s *lfuShard[K, V]) get(key K) (v V, b bool) {
 // NotFoundSet adds the key-value pair to the cache only if the key does not exist or is expired.
 // It returns true if the key was added to the cache, otherwise false.
 func (c *LFUCache[K, V]) NotFoundSet(k K, v V) bool {
+	if c.size == 0 {
+		return false
+	}
+
 	return c.shardFor(k).notFoundSet(k, v, 0)
 }
 
@@ -248,6 +265,10 @@ func (c *LFUCache[K, V]) NotFoundSet(k K, v V) bool {
 // It sets an expiration time for the key-value pair.
 // It returns true if the key was added to the cache, otherwise false.
 func (c *LFUCache[K, V]) NotFoundSetWithTimeout(k K, v V, t time.Duration) bool {
+	if c.size == 0 {
+		return false
+	}
+
 	return c.shardFor(k).notFoundSet(k, v, t)
 }
 

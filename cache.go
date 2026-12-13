@@ -14,7 +14,7 @@ type Cache[K comparable, V any] interface {
 	Set(k K, v V)
 
 	// SetWithTimeout adds or updates a key-value pair in the cache with an expiration time.
-	// If the timeout duration is zero or negative, the behavior depends on the implementation.
+	// A zero or negative timeout stores the entry with no expiration.
 	SetWithTimeout(k K, v V, timeout time.Duration)
 
 	// Delete removes the key-value pair associated with the given key from the cache.

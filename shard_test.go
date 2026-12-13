@@ -94,3 +94,23 @@ func TestShardIndexFor_InRangeAndDistributed(t *testing.T) {
 		}
 	}
 }
+
+func TestShardSizes_AllPositiveForNonZeroTotal(t *testing.T) {
+	sizes := []uint{
+		1, 2, 3, 7, 10,
+		shardingThreshold - 1, shardingThreshold, shardingThreshold + 1,
+		maxShards * 2, 10_000, 100_000, 1 << 20, 1 << 40,
+	}
+	for _, size := range sizes {
+		n := numShardsFor(size)
+		got := shardSizes(size, n)
+		if len(got) != n {
+			t.Fatalf("size=%d: len(shardSizes)=%d, want %d", size, len(got), n)
+		}
+		for i, sz := range got {
+			if sz < 1 {
+				t.Errorf("size=%d (shards=%d): shard %d has size %d, want >= 1", size, n, i, sz)
+			}
+		}
+	}
+}
