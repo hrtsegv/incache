@@ -458,6 +458,11 @@ func TestPeekAndContains_AllPolicies(t *testing.T) {
 			if c.Contains("ttl") {
 				t.Errorf("Contains(expired ttl) = true, want false")
 			}
+
+			// Peek and Contains must not affect Stats.
+			if st := c.Stats(); st.Hits != 0 || st.Misses != 0 {
+				t.Errorf("Peek/Contains affected Stats: %+v, want Hits=0 Misses=0", st)
+			}
 		})
 	}
 }
@@ -500,5 +505,46 @@ func TestPeekAndContains_DoNotPromoteOrBumpFreq(t *testing.T) {
 	}
 	if !lfu.Contains("b") || !lfu.Contains("c") {
 		t.Errorf("expected 'b' and 'c' to remain in LFU")
+	}
+}
+
+func TestStats_AllPolicies(t *testing.T) {
+	factories := []struct {
+		name string
+		new  func(size int) Cache[string, int]
+	}{
+		{"LRU", func(size int) Cache[string, int] { return NewLRU[string, int](size) }},
+		{"LFU", func(size int) Cache[string, int] { return NewLFU[string, int](size) }},
+		{"MCache", func(size int) Cache[string, int] { return NewManual[string, int](size, 0) }},
+	}
+
+	for _, f := range factories {
+		t.Run(f.name, func(t *testing.T) {
+			c := f.new(2)
+			c.Set("a", 1)
+			c.Set("b", 2)
+
+			c.Get("a")       // hit
+			c.Get("b")       // hit
+			c.Get("missing") // miss
+
+			c.Set("c", 3) // capacity eviction 1
+			c.Set("d", 4) // capacity eviction 2
+
+			c.SetWithTimeout("ttl", 5, 10*time.Millisecond) // capacity eviction 3
+			time.Sleep(25 * time.Millisecond)
+			c.Get("ttl") // miss (expired)
+
+			st := c.Stats()
+			if st.Hits != 2 {
+				t.Errorf("Hits = %d, want 2", st.Hits)
+			}
+			if st.Misses != 2 {
+				t.Errorf("Misses = %d, want 2", st.Misses)
+			}
+			if st.Evictions != 3 {
+				t.Errorf("Evictions = %d, want 3", st.Evictions)
+			}
+		})
 	}
 }

@@ -2,6 +2,13 @@ package incache
 
 import "time"
 
+// Stats holds cache operation counters.
+type Stats struct {
+	Hits      uint64
+	Misses    uint64
+	Evictions uint64
+}
+
 // Cache is the common interface implemented by all cache types.
 // It provides a unified API for cache operations regardless of the underlying eviction policy.
 type Cache[K comparable, V any] interface {
@@ -64,6 +71,9 @@ type Cache[K comparable, V any] interface {
 
 	// Len returns the total number of elements in the cache (including expired ones).
 	Len() int
+
+	// Stats returns a snapshot of the cache's hit, miss, and capacity eviction counters.
+	Stats() Stats
 }
 
 // Compile-time checks to ensure all cache types implement the Cache interface

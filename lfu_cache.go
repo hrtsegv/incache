@@ -59,6 +59,10 @@ type lfuShard[K comparable, V any] struct {
 	// that empties a bucket scan all of them.
 	minFreq uint
 
+	hits      uint64
+	misses    uint64
+	evictions uint64
+
 	_ cacheLinePad
 }
 
@@ -242,16 +246,19 @@ func (s *lfuShard[K, V]) get(key K) (v V, b bool) {
 
 	e, ok := s.items[key]
 	if !ok {
+		s.misses++
 		return
 	}
 
 	// Check expiration
 	if e.expireAt > 0 && e.expireAt < time.Now().UnixNano() {
 		s.removeEntry(e)
+		s.misses++
 		return
 	}
 
 	s.incrementFreq(e)
+	s.hits++
 	return e.value, true
 }
 
@@ -484,6 +491,19 @@ func (s *lfuShard[K, V]) len() int {
 	return len(s.items)
 }
 
+// Stats returns a snapshot of the cache's hit, miss, and capacity eviction counters.
+func (c *LFUCache[K, V]) Stats() Stats {
+	var st Stats
+	for _, s := range c.shards {
+		s.mu.Lock()
+		st.Hits += s.hits
+		st.Misses += s.misses
+		st.Evictions += s.evictions
+		s.mu.Unlock()
+	}
+	return st
+}
+
 // Delete removes the key-value pair associated with the given key from the cache.
 func (c *LFUCache[K, V]) Delete(k K) {
 	c.shardFor(k).deleteKey(k)
@@ -517,5 +537,6 @@ func (s *lfuShard[K, V]) evict(n int) {
 		// The bucket is circular, so head.prev is its tail: the least
 		// recently used entry at the minimum frequency.
 		s.removeEntry(head.prev)
+		s.evictions++
 	}
 }

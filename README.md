@@ -206,6 +206,7 @@ All cache types provide the following methods:
 | `Purge()` | Removes all entries (cache remains usable) |
 | `Count()` | Returns count of non-expired entries |
 | `Len()` | Returns total count (including expired) |
+| `Stats()` | Returns snapshot of hit, miss, and capacity eviction counters |
 
 Additional methods for `MCache`:
 | Method | Description |

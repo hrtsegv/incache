@@ -33,9 +33,12 @@ type MCache[K comparable, V any] struct {
 // map-of-values-with-timeout a non-sharded MCache used before sharding was
 // introduced; MCache just routes each key to one of these by hash.
 type mcacheShard[K comparable, V any] struct {
-	mu   sync.Mutex
-	size int
-	m    map[K]valueWithTimeout[V] // where the key-value pairs are stored
+	mu        sync.Mutex
+	size      int
+	m         map[K]valueWithTimeout[V] // where the key-value pairs are stored
+	hits      uint64
+	misses    uint64
+	evictions uint64
 
 	_ cacheLinePad
 }
@@ -213,12 +216,15 @@ func (s *mcacheShard[K, V]) get(k K) (v V, b bool) {
 
 	val, ok := s.m[k]
 	if !ok {
+		s.misses++
 		return
 	}
 	if val.expireAt > 0 && val.expireAt < time.Now().UnixNano() {
 		delete(s.m, k)
+		s.misses++
 		return
 	}
+	s.hits++
 	return val.value, true
 }
 
@@ -483,6 +489,19 @@ func (s *mcacheShard[K, V]) len() int {
 	return len(s.m)
 }
 
+// Stats returns a snapshot of the cache's hit, miss, and capacity eviction counters.
+func (c *MCache[K, V]) Stats() Stats {
+	var st Stats
+	for _, s := range c.shards {
+		s.mu.Lock()
+		st.Hits += s.hits
+		st.Misses += s.misses
+		st.Evictions += s.evictions
+		s.mu.Unlock()
+	}
+	return st
+}
+
 // evictSampleSize is how many entries evictOne inspects while looking for
 // an expired one. Go randomizes the starting point of a map range, so a
 // short prefix of a range is a random sample of the shard.
@@ -509,6 +528,7 @@ func (s *mcacheShard[K, V]) evictOne() {
 	for k, v := range s.m {
 		if v.expireAt > 0 && v.expireAt < now {
 			delete(s.m, k)
+			s.evictions++
 			return
 		}
 		if sampled == 0 {
@@ -523,5 +543,6 @@ func (s *mcacheShard[K, V]) evictOne() {
 	// Nothing expired in the sample; drop an arbitrary entry instead.
 	if sampled > 0 {
 		delete(s.m, fallback)
+		s.evictions++
 	}
 }

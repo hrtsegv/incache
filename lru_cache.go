@@ -47,6 +47,10 @@ type lruShard[K comparable, V any] struct {
 	// and no sentinel node is needed. A nil head means the shard is empty.
 	head *lruEntry[K, V]
 
+	hits      uint64
+	misses    uint64
+	evictions uint64
+
 	_ cacheLinePad
 }
 
@@ -155,15 +159,18 @@ func (s *lruShard[K, V]) get(k K) (v V, b bool) {
 
 	e, ok := s.m[k]
 	if !ok {
+		s.misses++
 		return
 	}
 
 	if e.expireAt > 0 && e.expireAt < time.Now().UnixNano() {
 		s.removeEntry(e)
+		s.misses++
 		return
 	}
 
 	s.moveToFront(e)
+	s.hits++
 
 	return e.value, true
 }
@@ -436,6 +443,19 @@ func (s *lruShard[K, V]) len() int {
 	return len(s.m)
 }
 
+// Stats returns a snapshot of the cache's hit, miss, and capacity eviction counters.
+func (c *LRUCache[K, V]) Stats() Stats {
+	var st Stats
+	for _, s := range c.shards {
+		s.mu.Lock()
+		st.Hits += s.hits
+		st.Misses += s.misses
+		st.Evictions += s.evictions
+		s.mu.Unlock()
+	}
+	return st
+}
+
 // set assumes s.mu is already held by the caller.
 func (s *lruShard[K, V]) set(k K, v V, exp time.Duration) {
 	var expireAt int64
@@ -473,5 +493,6 @@ func (s *lruShard[K, V]) evict(i int) {
 		// The list is circular, so head.prev is its tail: the least
 		// recently used entry.
 		s.removeEntry(s.head.prev)
+		s.evictions++
 	}
 }
