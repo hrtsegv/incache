@@ -15,6 +15,17 @@ type Stats struct {
 	Evictions uint64
 }
 
+// HitRate returns the fraction of lookups that were hits. It follows the Stats
+// counting rules: Peek and Contains are not lookups. It returns 0 if there
+// have been no lookups; size-0 and no-op caches therefore always report 0.
+func (s Stats) HitRate() float64 {
+	lookups := float64(s.Hits) + float64(s.Misses)
+	if lookups == 0 {
+		return 0
+	}
+	return float64(s.Hits) / lookups
+}
+
 // Cache is the common interface implemented by all cache types.
 // It provides a unified API for cache operations regardless of the underlying eviction policy.
 type Cache[K comparable, V any] interface {
