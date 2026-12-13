@@ -207,6 +207,7 @@ All cache types provide the following methods:
 | `Count()` | Returns count of non-expired entries |
 | `Len()` | Returns total count (including expired) |
 | `Stats()` | Returns a cumulative snapshot (summed across shards, not atomic across shards) of `Hits`, `Misses` (counted by `Get` and `GetOrSet`/`GetOrSetWithTimeout` entry lookups, including expired entries; `Peek`/`Contains` do not count), and capacity `Evictions` (expirations excluded; `Purge` does not reset; size-0 caches always report zeros) |
+| `Stats.HitRate()` | Returns `Hits / (Hits + Misses)` as a `float64`, or 0 if there have been no lookups; it follows the `Stats` counting rules, so `Peek` and `Contains` are not lookups and size-0 caches always report 0 |
 
 Additional methods for `MCache`:
 | Method | Description |
