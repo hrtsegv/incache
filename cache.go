@@ -10,6 +10,15 @@ type Cache[K comparable, V any] interface {
 	// Otherwise, it returns (value, true).
 	Get(k K) (V, bool)
 
+	// Peek retrieves the value associated with the given key without updating
+	// its recency or access frequency. If the key is not found or has expired,
+	// it returns (zero value of V, false).
+	Peek(k K) (V, bool)
+
+	// Contains reports whether the given key is present and not expired in the
+	// cache without updating its recency or access frequency.
+	Contains(k K) bool
+
 	// Set adds or updates a key-value pair in the cache without setting an expiration time.
 	Set(k K, v V)
 

@@ -411,3 +411,94 @@ func TestNegativeSizePanics(t *testing.T) {
 	assertPanics("NewLFU(-1)", func() { NewLFU[string, int](-1) })
 	assertPanics("NewManual(-1)", func() { NewManual[string, int](-1, 0) })
 }
+
+func TestPeekAndContains_AllPolicies(t *testing.T) {
+	factories := []struct {
+		name string
+		new  func(size int) Cache[string, int]
+	}{
+		{"LRU", func(size int) Cache[string, int] { return NewLRU[string, int](size) }},
+		{"LFU", func(size int) Cache[string, int] { return NewLFU[string, int](size) }},
+		{"MCache", func(size int) Cache[string, int] { return NewManual[string, int](size, 0) }},
+	}
+
+	for _, f := range factories {
+		t.Run(f.name, func(t *testing.T) {
+			// Size-0 cache.
+			z := f.new(0)
+			if v, ok := z.Peek("a"); ok || v != 0 {
+				t.Errorf("size-0 Peek = (%d, %v), want (0, false)", v, ok)
+			}
+			if z.Contains("a") {
+				t.Errorf("size-0 Contains = true, want false")
+			}
+
+			c := f.new(2)
+			if v, ok := c.Peek("missing"); ok || v != 0 {
+				t.Errorf("Peek(missing) = (%d, %v), want (0, false)", v, ok)
+			}
+			if c.Contains("missing") {
+				t.Errorf("Contains(missing) = true, want false")
+			}
+
+			c.Set("a", 1)
+			c.SetWithTimeout("ttl", 2, 15*time.Millisecond)
+
+			if v, ok := c.Peek("a"); !ok || v != 1 {
+				t.Errorf("Peek(a) = (%d, %v), want (1, true)", v, ok)
+			}
+			if !c.Contains("a") {
+				t.Errorf("Contains(a) = false, want true")
+			}
+
+			time.Sleep(30 * time.Millisecond)
+			if v, ok := c.Peek("ttl"); ok || v != 0 {
+				t.Errorf("Peek(expired ttl) = (%d, %v), want (0, false)", v, ok)
+			}
+			if c.Contains("ttl") {
+				t.Errorf("Contains(expired ttl) = true, want false")
+			}
+		})
+	}
+}
+
+func TestPeekAndContains_DoNotPromoteOrBumpFreq(t *testing.T) {
+	// LRU: Peek/Contains on oldest key "a" must not promote it over "b".
+	lru := NewLRU[string, int](2)
+	lru.Set("a", 1)
+	lru.Set("b", 2)
+	if v, ok := lru.Peek("a"); !ok || v != 1 {
+		t.Fatalf("LRU Peek(a) = (%d, %v), want (1, true)", v, ok)
+	}
+	if !lru.Contains("a") {
+		t.Fatalf("LRU Contains(a) = false, want true")
+	}
+	lru.Set("c", 3) // must evict "a", not "b"
+	if lru.Contains("a") {
+		t.Errorf("LRU Peek/Contains promoted 'a'; expected 'a' to be evicted")
+	}
+	if !lru.Contains("b") || !lru.Contains("c") {
+		t.Errorf("expected 'b' and 'c' to remain in LRU")
+	}
+
+	// LFU: Peek/Contains on "a" (freq 1) must not bump its frequency above "b" (freq 2).
+	lfu := NewLFU[string, int](2)
+	lfu.Set("a", 1)
+	lfu.Set("b", 2)
+	lfu.Get("b") // b now has freq 2, a has freq 1
+	for i := 0; i < 5; i++ {
+		if v, ok := lfu.Peek("a"); !ok || v != 1 {
+			t.Fatalf("LFU Peek(a) = (%d, %v), want (1, true)", v, ok)
+		}
+		if !lfu.Contains("a") {
+			t.Fatalf("LFU Contains(a) = false, want true")
+		}
+	}
+	lfu.Set("c", 3) // must evict "a" (freq 1), not "b" (freq 2)
+	if lfu.Contains("a") {
+		t.Errorf("LFU Peek/Contains bumped 'a' frequency; expected 'a' to be evicted")
+	}
+	if !lfu.Contains("b") || !lfu.Contains("c") {
+		t.Errorf("expected 'b' and 'c' to remain in LFU")
+	}
+}

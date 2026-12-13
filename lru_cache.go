@@ -168,6 +168,45 @@ func (s *lruShard[K, V]) get(k K) (v V, b bool) {
 	return e.value, true
 }
 
+// Peek retrieves the value associated with the given key without updating its
+// recency. If the key is not found or has expired, it returns (zero value of V, false).
+func (c *LRUCache[K, V]) Peek(k K) (V, bool) {
+	if c.size == 0 {
+		var zero V
+		return zero, false
+	}
+
+	return c.shardFor(k).peek(k)
+}
+
+func (s *lruShard[K, V]) peek(k K) (v V, b bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.m[k]
+	if !ok {
+		return
+	}
+
+	if e.expireAt > 0 && e.expireAt < time.Now().UnixNano() {
+		s.removeEntry(e)
+		return
+	}
+
+	return e.value, true
+}
+
+// Contains reports whether the given key is present and not expired in the
+// cache without updating its recency.
+func (c *LRUCache[K, V]) Contains(k K) bool {
+	if c.size == 0 {
+		return false
+	}
+
+	_, ok := c.shardFor(k).peek(k)
+	return ok
+}
+
 // GetAll retrieves all key-value pairs from the cache.
 // It returns a map containing all the key-value pairs that are not expired.
 func (c *LRUCache[K, V]) GetAll() map[K]V {

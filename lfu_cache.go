@@ -255,6 +255,45 @@ func (s *lfuShard[K, V]) get(key K) (v V, b bool) {
 	return e.value, true
 }
 
+// Peek retrieves the value associated with the given key without updating its
+// access frequency. If the key is not found or has expired, it returns
+// (zero value of V, false).
+func (c *LFUCache[K, V]) Peek(key K) (v V, b bool) {
+	if c.size == 0 {
+		return
+	}
+
+	return c.shardFor(key).peek(key)
+}
+
+func (s *lfuShard[K, V]) peek(key K) (v V, b bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	e, ok := s.items[key]
+	if !ok {
+		return
+	}
+
+	if e.expireAt > 0 && e.expireAt < time.Now().UnixNano() {
+		s.removeEntry(e)
+		return
+	}
+
+	return e.value, true
+}
+
+// Contains reports whether the given key is present and not expired in the
+// cache without updating its access frequency.
+func (c *LFUCache[K, V]) Contains(key K) bool {
+	if c.size == 0 {
+		return false
+	}
+
+	_, ok := c.shardFor(key).peek(key)
+	return ok
+}
+
 // NotFoundSet adds the key-value pair to the cache only if the key does not exist or is expired.
 // It returns true if the key was added to the cache, otherwise false.
 func (c *LFUCache[K, V]) NotFoundSet(k K, v V) bool {

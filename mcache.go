@@ -222,6 +222,41 @@ func (s *mcacheShard[K, V]) get(k K) (v V, b bool) {
 	return val.value, true
 }
 
+// Peek retrieves the value associated with the given key. If the key is not
+// found or has expired, it returns (zero value of V, false).
+func (c *MCache[K, V]) Peek(k K) (v V, b bool) {
+	if c.size == 0 {
+		return
+	}
+
+	return c.shardFor(k).peek(k)
+}
+
+// Contains reports whether the given key is present and not expired in the cache.
+func (c *MCache[K, V]) Contains(k K) bool {
+	if c.size == 0 {
+		return false
+	}
+
+	_, ok := c.shardFor(k).peek(k)
+	return ok
+}
+
+func (s *mcacheShard[K, V]) peek(k K) (v V, b bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	val, ok := s.m[k]
+	if !ok {
+		return
+	}
+	if val.expireAt > 0 && val.expireAt < time.Now().UnixNano() {
+		delete(s.m, k)
+		return
+	}
+	return val.value, true
+}
+
 // GetOrSet returns the existing value for k if present and not expired.
 // Otherwise it calls fn to compute a value, stores the result with Set, and
 // returns it. Concurrent GetOrSet calls for the same missing key are

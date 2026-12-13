@@ -192,6 +192,8 @@ All cache types provide the following methods:
 | Method | Description |
 |--------|-------------|
 | `Get(key)` | Returns value and boolean indicating if found (excludes expired) |
+| `Peek(key)` | Returns value and boolean without updating recency or frequency |
+| `Contains(key)` | Reports whether key is present and not expired without updating recency or frequency |
 | `Set(key, value)` | Adds or updates a key-value pair |
 | `SetWithTimeout(key, value, duration)` | Adds with expiration time |
 | `Delete(key)` | Removes a key-value pair |
