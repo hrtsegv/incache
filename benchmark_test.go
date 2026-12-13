@@ -392,3 +392,29 @@ func BenchmarkLFU_ZeroSize_Parallel_SetGet(b *testing.B) {
 		}
 	})
 }
+
+func BenchmarkNoop_ZeroSize_Parallel_SetGet(b *testing.B) {
+	cache := NewNoop[int, int]()
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		i := 0
+		for pb.Next() {
+			cache.Set(i, i)
+			cache.Get(i)
+			i++
+		}
+	})
+}
+
+func BenchmarkNoop_Parallel_GetOrSet(b *testing.B) {
+	cache := NewNoop[int, int]()
+	load := func() (int, error) { return 1, nil }
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		for pb.Next() {
+			_, _ = cache.GetOrSet(1, load)
+		}
+	})
+}

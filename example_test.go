@@ -70,6 +70,24 @@ func ExampleNewManual() {
 	// session: abc123
 }
 
+func ExampleNewNoop() {
+	c := incache.NewNoop[string, int]()
+
+	for i := 0; i < 2; i++ {
+		value, _ := c.GetOrSet("answer", func() (int, error) {
+			fmt.Println("loading")
+			return 42, nil
+		})
+		fmt.Println(value)
+	}
+
+	// Output:
+	// loading
+	// 42
+	// loading
+	// 42
+}
+
 // Example_cacheInterface shows writing code against the Cache interface so
 // it works with any eviction policy.
 func Example_cacheInterface() {
