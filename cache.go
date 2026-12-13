@@ -101,4 +101,5 @@ var (
 	_ Cache[string, any] = (*LFUCache[string, any])(nil)
 	_ Cache[string, any] = (*LRUCache[string, any])(nil)
 	_ Cache[string, any] = (*MCache[string, any])(nil)
+	_ Cache[string, any] = (*NoopCache[string, any])(nil)
 )
