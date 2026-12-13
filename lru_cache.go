@@ -32,7 +32,6 @@ type lruEntry[K comparable, V any] struct {
 type LRUCache[K comparable, V any] struct {
 	size   int
 	shards []*lruShard[K, V]
-	flight flightGroup[K, V]
 }
 
 // lruShard is one partition of a sharded LRUCache. It holds the same
@@ -51,7 +50,8 @@ type lruShard[K comparable, V any] struct {
 	misses    uint64
 	evictions uint64
 
-	_ cacheLinePad
+	flight flightGroup[K, V]
+	_      cacheLinePad
 }
 
 // NewLRU creates a new LRU cache with the specified maximum size.
@@ -305,13 +305,18 @@ func (s *lruShard[K, V]) notFoundSet(k K, v V, t time.Duration) bool {
 // coalesced so fn runs at most once at a time per key; an error from fn is
 // returned to every waiter and nothing is cached.
 func (c *LRUCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
-	if v, ok := c.Get(k); ok {
-		return v, nil
+	s := c.shardFor(k)
+	if c.size > 0 {
+		if v, ok := s.get(k); ok {
+			return v, nil
+		}
 	}
 
-	return c.flight.do(k, func() (V, error) {
-		if v, ok := c.Peek(k); ok {
-			return v, nil
+	return s.flight.do(k, func() (V, error) {
+		if c.size > 0 {
+			if v, ok := s.peek(k); ok {
+				return v, nil
+			}
 		}
 
 		v, err := fn()
@@ -319,7 +324,9 @@ func (c *LRUCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
 			return v, err
 		}
 
-		c.Set(k, v)
+		if c.size > 0 {
+			s.setLocked(k, v, 0)
+		}
 		return v, nil
 	})
 }
@@ -327,13 +334,18 @@ func (c *LRUCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
 // GetOrSetWithTimeout is GetOrSet, but stores a successful result with
 // SetWithTimeout instead of Set.
 func (c *LRUCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout time.Duration) (V, error) {
-	if v, ok := c.Get(k); ok {
-		return v, nil
+	s := c.shardFor(k)
+	if c.size > 0 {
+		if v, ok := s.get(k); ok {
+			return v, nil
+		}
 	}
 
-	return c.flight.do(k, func() (V, error) {
-		if v, ok := c.Peek(k); ok {
-			return v, nil
+	return s.flight.do(k, func() (V, error) {
+		if c.size > 0 {
+			if v, ok := s.peek(k); ok {
+				return v, nil
+			}
 		}
 
 		v, err := fn()
@@ -341,7 +353,9 @@ func (c *LRUCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout 
 			return v, err
 		}
 
-		c.SetWithTimeout(k, v, timeout)
+		if c.size > 0 {
+			s.setLocked(k, v, timeout)
+		}
 		return v, nil
 	})
 }

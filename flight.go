@@ -45,10 +45,11 @@ type call[V any] struct {
 }
 
 // flightGroup coalesces concurrent calls for the same key into a single
-// invocation of the caller-supplied function, so a cache miss on a hot key
-// doesn't trigger a stampede of duplicate (often expensive) recomputation.
-// This is the same pattern golang.org/x/sync/singleflight implements; it's
-// hand-rolled here to keep this module dependency-free.
+// invocation of the caller-supplied function. Each cache shard owns one group:
+// different shards can resolve misses independently, while a key always maps
+// to the same shard and therefore remains coalesced. This is the same pattern
+// golang.org/x/sync/singleflight implements; it's hand-rolled here to keep
+// this module dependency-free.
 //
 // A flightGroup only guards the bookkeeping map, never the function call
 // itself: the map lock is released before fn runs and re-acquired only to
@@ -60,7 +61,8 @@ type flightGroup[K comparable, V any] struct {
 }
 
 // do runs fn for k, or waits for and returns the result of an already
-// in-flight call for the same key.
+// in-flight call for the same key. A panic or runtime.Goexit from fn propagates
+// to the leader and every caller coalesced on that key.
 func (g *flightGroup[K, V]) do(k K, fn func() (V, error)) (V, error) {
 	g.mu.Lock()
 	if c, ok := g.m[k]; ok {

@@ -28,7 +28,6 @@ type MCache[K comparable, V any] struct {
 	closeOnce    sync.Once
 	timeInterval time.Duration // Time interval to sleep the goroutine that checks for expired keys
 	closed       atomic.Bool   // set once Close has run, guards against use-after-close panics
-	flight       flightGroup[K, V]
 }
 
 // mcacheShard is one partition of a sharded MCache. It holds the same
@@ -42,7 +41,8 @@ type mcacheShard[K comparable, V any] struct {
 	misses    uint64
 	evictions uint64
 
-	_ cacheLinePad
+	flight flightGroup[K, V]
+	_      cacheLinePad
 }
 
 type valueWithTimeout[V any] struct {
@@ -279,13 +279,18 @@ func (s *mcacheShard[K, V]) peek(k K) (v V, b bool) {
 // coalesced so fn runs at most once at a time per key; an error from fn is
 // returned to every waiter and nothing is cached.
 func (c *MCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
-	if v, ok := c.Get(k); ok {
-		return v, nil
+	s := c.shardFor(k)
+	if c.size > 0 {
+		if v, ok := s.get(k); ok {
+			return v, nil
+		}
 	}
 
-	return c.flight.do(k, func() (V, error) {
-		if v, ok := c.Peek(k); ok {
-			return v, nil
+	return s.flight.do(k, func() (V, error) {
+		if c.size > 0 {
+			if v, ok := s.peek(k); ok {
+				return v, nil
+			}
 		}
 
 		v, err := fn()
@@ -293,7 +298,9 @@ func (c *MCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
 			return v, err
 		}
 
-		c.Set(k, v)
+		if c.size > 0 {
+			s.set(k, v, 0)
+		}
 		return v, nil
 	})
 }
@@ -301,13 +308,18 @@ func (c *MCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
 // GetOrSetWithTimeout is GetOrSet, but stores a successful result with
 // SetWithTimeout instead of Set.
 func (c *MCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout time.Duration) (V, error) {
-	if v, ok := c.Get(k); ok {
-		return v, nil
+	s := c.shardFor(k)
+	if c.size > 0 {
+		if v, ok := s.get(k); ok {
+			return v, nil
+		}
 	}
 
-	return c.flight.do(k, func() (V, error) {
-		if v, ok := c.Peek(k); ok {
-			return v, nil
+	return s.flight.do(k, func() (V, error) {
+		if c.size > 0 {
+			if v, ok := s.peek(k); ok {
+				return v, nil
+			}
 		}
 
 		v, err := fn()
@@ -315,7 +327,9 @@ func (c *MCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout ti
 			return v, err
 		}
 
-		c.SetWithTimeout(k, v, timeout)
+		if c.size > 0 {
+			s.set(k, v, timeout)
+		}
 		return v, nil
 	})
 }
