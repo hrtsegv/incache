@@ -365,6 +365,14 @@ func BenchmarkMCache_Parallel_Large_Get(b *testing.B) {
 
 // Zero-size parallel benchmarks
 
+var noopBenchmarkCache Cache[int, int]
+
+//go:noinline
+func noopBenchmarkSetGet(cache Cache[int, int], key, value int) (int, bool) {
+	cache.Set(key, value)
+	return cache.Get(key)
+}
+
 func BenchmarkLRU_ZeroSize_Parallel_SetGet(b *testing.B) {
 	cache := NewLRU[int, int](0)
 	b.ReportAllocs()
@@ -394,27 +402,28 @@ func BenchmarkLFU_ZeroSize_Parallel_SetGet(b *testing.B) {
 }
 
 func BenchmarkNoop_ZeroSize_Parallel_SetGet(b *testing.B) {
-	cache := NewNoop[int, int]()
+	noopBenchmarkCache = NewNoop[int, int]()
 	b.ReportAllocs()
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		i := 0
 		for pb.Next() {
-			cache.Set(i, i)
-			cache.Get(i)
+			if value, ok := noopBenchmarkSetGet(noopBenchmarkCache, i, i); value != 0 || ok {
+				b.Fatalf("Get() = (%d, %v), want (0, false)", value, ok)
+			}
 			i++
 		}
 	})
 }
 
 func BenchmarkNoop_Parallel_GetOrSet(b *testing.B) {
-	cache := NewNoop[int, int]()
+	noopBenchmarkCache = NewNoop[int, int]()
 	load := func() (int, error) { return 1, nil }
 	b.ReportAllocs()
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			_, _ = cache.GetOrSet(1, load)
+			_, _ = noopBenchmarkCache.GetOrSet(1, load)
 		}
 	})
 }
