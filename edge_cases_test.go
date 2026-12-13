@@ -662,3 +662,30 @@ func TestGetOrSetStats_AllPolicies(t *testing.T) {
 		})
 	}
 }
+
+func TestSizeZero_Stats_AllPolicies(t *testing.T) {
+	factories := []struct {
+		name string
+		new  func() Cache[string, int]
+	}{
+		{"LRU", func() Cache[string, int] { return NewLRU[string, int](0) }},
+		{"LFU", func() Cache[string, int] { return NewLFU[string, int](0) }},
+		{"MCache", func() Cache[string, int] { return NewManual[string, int](0, 0) }},
+	}
+
+	for _, f := range factories {
+		t.Run(f.name, func(t *testing.T) {
+			c := f.new()
+			c.Get("k")
+			c.Peek("k")
+			c.Contains("k")
+			c.Set("k", 1)
+			c.NotFoundSet("k", 1)
+			_, _ = c.GetOrSet("k", func() (int, error) { return 1, nil })
+
+			if st := c.Stats(); st != (Stats{}) {
+				t.Errorf("size-0 Stats() = %+v, want all zeros", st)
+			}
+		})
+	}
+}
