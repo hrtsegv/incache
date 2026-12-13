@@ -2,6 +2,7 @@ package incache
 
 import (
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -230,6 +231,122 @@ func TestCloseIdempotent(t *testing.T) {
 
 	c.Close()
 	c.Close() // must not panic (send on closed channel)
+}
+
+func TestCloseConcurrentWaitsForShutdown(t *testing.T) {
+	c := NewManual[int, int](1, 0)
+	shard := c.shards[0]
+	shard.mu.Lock()
+
+	firstDone := make(chan struct{})
+	go func() {
+		c.Close()
+		close(firstDone)
+	}()
+
+	if !waitForMCacheClose(c) {
+		shard.mu.Unlock()
+		t.Fatal("first Close did not begin")
+	}
+
+	secondStarted := make(chan struct{})
+	secondDone := make(chan struct{})
+	go func() {
+		close(secondStarted)
+		c.Close()
+		close(secondDone)
+	}()
+	<-secondStarted
+
+	select {
+	case <-secondDone:
+		shard.mu.Unlock()
+		<-firstDone
+		t.Fatal("concurrent Close returned before shutdown completed")
+	case <-time.After(10 * time.Millisecond):
+	}
+
+	shard.mu.Unlock()
+	for _, done := range []<-chan struct{}{firstDone, secondDone} {
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("Close did not return after releasing the shard")
+		}
+	}
+}
+
+func TestCloseWaitsForExpirationCycle(t *testing.T) {
+	c := NewManual[int, int](1, time.Millisecond)
+	shard := c.shards[0]
+	shard.mu.Lock()
+
+	if !waitForExpirationSweep(c) {
+		shard.mu.Unlock()
+		c.Close()
+		t.Fatal("expiration goroutine did not enter a sweep")
+	}
+
+	closeDone := make(chan struct{})
+	go func() {
+		c.Close()
+		close(closeDone)
+	}()
+	if !waitForMCacheClose(c) {
+		shard.mu.Unlock()
+		<-closeDone
+		t.Fatal("Close did not begin")
+	}
+
+	select {
+	case <-c.expireDone:
+		shard.mu.Unlock()
+		<-closeDone
+		t.Fatal("expiration goroutine finished while its sweep was blocked")
+	default:
+	}
+
+	shard.mu.Unlock()
+	select {
+	case <-closeDone:
+	case <-time.After(time.Second):
+		t.Fatal("Close did not return after the expiration cycle completed")
+	}
+	select {
+	case <-c.expireDone:
+	default:
+		t.Fatal("Close returned before the expiration goroutine terminated")
+	}
+}
+
+func waitForMCacheClose(c *MCache[int, int]) bool {
+	deadline := time.Now().Add(time.Second)
+	for !c.closed.Load() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		runtime.Gosched()
+	}
+	return true
+}
+
+func waitForExpirationSweep(c *MCache[int, int]) bool {
+	deadline := time.Now().Add(time.Second)
+	stacks := make([]byte, 1<<20)
+	for {
+		n := runtime.Stack(stacks, true)
+		for _, stack := range strings.Split(string(stacks[:n]), "\n\n") {
+			if strings.Contains(stack, "mcacheShard") &&
+				strings.Contains(stack, "expireKeys") &&
+				strings.Contains(stack, "sync.(*Mutex).Lock") {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		runtime.Gosched()
+	}
 }
 
 func TestUseAfterClose(t *testing.T) {

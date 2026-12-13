@@ -24,6 +24,8 @@ type MCache[K comparable, V any] struct {
 	size         int
 	shards       []*mcacheShard[K, V]
 	stopCh       chan struct{} // Channel to signal timeout goroutine to stop
+	expireDone   chan struct{}
+	closeOnce    sync.Once
 	timeInterval time.Duration // Time interval to sleep the goroutine that checks for expired keys
 	closed       atomic.Bool   // set once Close has run, guards against use-after-close panics
 	flight       flightGroup[K, V]
@@ -75,7 +77,11 @@ func NewManual[K comparable, V any](size int, timeInterval time.Duration) *MCach
 		timeInterval: timeInterval,
 	}
 	if c.size > 0 && c.timeInterval > 0 {
-		go c.expireKeys()
+		c.expireDone = make(chan struct{})
+		go func() {
+			defer close(c.expireDone)
+			c.expireKeys()
+		}()
 	}
 	return c
 }
@@ -430,21 +436,24 @@ func (s *mcacheShard[K, V]) purge() {
 	s.m = make(map[K]valueWithTimeout[V])
 }
 
-// Close stops the background expiration goroutine and clears the cache.
-// After calling Close, the cache should not be used; further calls are
-// safe no-ops. Close itself is idempotent and safe to call more than once.
+// Close stops and waits for the background expiration goroutine, then clears
+// the cache. After calling Close, the cache should not be used; further calls
+// are safe no-ops. Close itself is idempotent and safe to call concurrently.
 func (c *MCache[K, V]) Close() {
-	if !c.closed.CompareAndSwap(false, true) {
-		return
-	}
+	c.closeOnce.Do(func() {
+		c.closed.Store(true)
 
-	// Closing (rather than sending on) stopCh both signals the expiration
-	// goroutine, if one is running, and is a safe no-op if it isn't.
-	close(c.stopCh)
+		// Closing (rather than sending on) stopCh signals the expiration
+		// goroutine, if one is running, and is safe if it isn't.
+		close(c.stopCh)
+		if c.expireDone != nil {
+			<-c.expireDone
+		}
 
-	for _, s := range c.shards {
-		s.close()
-	}
+		for _, s := range c.shards {
+			s.close()
+		}
+	})
 }
 
 func (s *mcacheShard[K, V]) close() {
