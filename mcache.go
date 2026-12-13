@@ -493,7 +493,10 @@ func (s *mcacheShard[K, V]) len() int {
 	return len(s.m)
 }
 
-// Stats returns a snapshot of the cache's hit, miss, and capacity eviction counters.
+// Stats returns a snapshot of the cache's cumulative hit, miss, and capacity
+// eviction counters summed across shards (not atomic across shards under
+// concurrent writes). Size-0 caches always report all zeros, and Purge does not
+// reset counters.
 func (c *MCache[K, V]) Stats() Stats {
 	var st Stats
 	for _, s := range c.shards {

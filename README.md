@@ -206,7 +206,7 @@ All cache types provide the following methods:
 | `Purge()` | Removes all entries (cache remains usable) |
 | `Count()` | Returns count of non-expired entries |
 | `Len()` | Returns total count (including expired) |
-| `Stats()` | Returns snapshot of hit, miss, and capacity eviction counters |
+| `Stats()` | Returns a cumulative snapshot (summed across shards, not atomic across shards) of `Hits`, `Misses` (counted by `Get` and `GetOrSet`/`GetOrSetWithTimeout` entry lookups, including expired entries; `Peek`/`Contains` do not count), and capacity `Evictions` (expirations excluded; `Purge` does not reset; size-0 caches always report zeros) |
 
 Additional methods for `MCache`:
 | Method | Description |
@@ -221,6 +221,7 @@ Passing `size == 0` to `NewLRU`, `NewLFU`, or `NewManual` creates a cache that s
 - `NotFoundSet` and `NotFoundSetWithTimeout` store nothing and return `false`.
 - `GetOrSet` and `GetOrSetWithTimeout` still run and coalesce the loader function, but nothing is cached.
 - `NewManual(0, interval)` starts no background sweeper goroutine.
+- `Stats()` always reports all zeros (`Hits=0, Misses=0, Evictions=0`).
 
 ### Performance
 

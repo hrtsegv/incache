@@ -2,7 +2,13 @@ package incache
 
 import "time"
 
-// Stats holds cache operation counters.
+// Stats holds cumulative cache operation counters.
+//
+// Hits and Misses are counted by Get and by the entry lookup of GetOrSet and
+// GetOrSetWithTimeout (an expired entry found by Get counts as a miss). Peek
+// and Contains do not affect Stats. Evictions counts capacity evictions only;
+// expirations are not counted. Counters are cumulative and are not reset by
+// Purge. Size-0 caches always report all zeros.
 type Stats struct {
 	Hits      uint64
 	Misses    uint64
@@ -72,7 +78,10 @@ type Cache[K comparable, V any] interface {
 	// Len returns the total number of elements in the cache (including expired ones).
 	Len() int
 
-	// Stats returns a snapshot of the cache's hit, miss, and capacity eviction counters.
+	// Stats returns a snapshot of the cache's cumulative hit, miss, and capacity
+	// eviction counters summed across shards. The snapshot is not atomic across
+	// shards under concurrent writes. Size-0 caches always report all zeros;
+	// Purge does not reset counters.
 	Stats() Stats
 }
 
