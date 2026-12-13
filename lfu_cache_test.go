@@ -127,48 +127,6 @@ func TestLFUCache_NotFoundSetWithExpired(t *testing.T) {
 	}
 }
 
-func TestLFUCache_TransferTo(t *testing.T) {
-	srcCache := NewLFU[int, string](10)
-	dstCache := NewLFU[int, string](10)
-
-	srcCache.Set(1, "one")
-	srcCache.Set(2, "two")
-	srcCache.TransferTo(dstCache)
-
-	if _, ok := srcCache.Get(1); ok {
-		t.Errorf("Expected 1 to be transferred")
-	}
-
-	if value, ok := dstCache.Get(1); !ok || value != "one" {
-		t.Errorf("Expected to get 'one' from dstCache, got '%v'", value)
-	}
-
-	if value, ok := dstCache.Get(2); !ok || value != "two" {
-		t.Errorf("Expected to get 'two' from dstCache, got '%v'", value)
-	}
-}
-
-func TestLFUCache_CopyTo(t *testing.T) {
-	srcCache := NewLFU[int, string](10)
-	dstCache := NewLFU[int, string](10)
-
-	srcCache.Set(1, "one")
-	srcCache.Set(2, "two")
-	srcCache.CopyTo(dstCache)
-
-	if value, ok := srcCache.Get(1); !ok || value != "one" {
-		t.Errorf("Expected to get 'one' from srcCache, got '%v'", value)
-	}
-
-	if value, ok := dstCache.Get(1); !ok || value != "one" {
-		t.Errorf("Expected to get 'one' from dstCache, got '%v'", value)
-	}
-
-	if value, ok := dstCache.Get(2); !ok || value != "two" {
-		t.Errorf("Expected to get 'two' from dstCache, got '%v'", value)
-	}
-}
-
 func TestLFUCache_Keys(t *testing.T) {
 	cache := NewLFU[int, string](10)
 

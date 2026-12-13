@@ -284,64 +284,6 @@ func (s *lruShard[K, V]) delete(k K) {
 	}
 }
 
-// TransferTo transfers all non-expired key-value pairs from the source cache to the destination cache.
-// The operation is performed in a deadlock-safe manner by not holding both locks simultaneously.
-func (src *LRUCache[K, V]) TransferTo(dst *LRUCache[K, V]) {
-	for _, s := range src.shards {
-		for k, v := range s.collectAndClear() {
-			dst.Set(k, v)
-		}
-	}
-}
-
-// collectAndClear removes and returns all non-expired entries in the shard.
-func (s *lruShard[K, V]) collectAndClear() map[K]V {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	now := time.Now().UnixNano()
-	toTransfer := make(map[K]V, len(s.m))
-
-	// Deleting from a map while ranging over it is defined behavior in Go,
-	// so the collected entries can be removed in the same pass.
-	for k, e := range s.m {
-		if e.expireAt != 0 && e.expireAt < now {
-			continue
-		}
-		toTransfer[k] = e.value
-		s.removeEntry(e)
-	}
-
-	return toTransfer
-}
-
-// CopyTo copies all non-expired key-value pairs from the source cache to the destination cache.
-// The operation is performed in a deadlock-safe manner by not holding both locks simultaneously.
-func (src *LRUCache[K, V]) CopyTo(dst *LRUCache[K, V]) {
-	for _, s := range src.shards {
-		for k, v := range s.snapshot() {
-			dst.Set(k, v)
-		}
-	}
-}
-
-// snapshot returns a copy of all non-expired entries in the shard.
-func (s *lruShard[K, V]) snapshot() map[K]V {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	now := time.Now().UnixNano()
-	toCopy := make(map[K]V, len(s.m))
-
-	for k, e := range s.m {
-		if e.expireAt == 0 || e.expireAt >= now {
-			toCopy[k] = e.value
-		}
-	}
-
-	return toCopy
-}
-
 // Keys returns a slice of all keys currently stored in the cache.
 // The returned slice does not include expired keys.
 // The order of keys in the slice is not guaranteed.

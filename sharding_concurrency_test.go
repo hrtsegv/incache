@@ -114,30 +114,3 @@ func TestMCache_Sharded_Concurrent(t *testing.T) {
 		t.Errorf("len(GetAll()) = %d, want Count() = %d", got, c.Count())
 	}
 }
-
-// TestSharded_TransferAndCopy_CrossShardCounts exercises TransferTo/CopyTo
-// between caches with different shard counts (large sharded source, small
-// single-shard destination and vice versa) to make sure routing keys
-// through the destination's own hashing works regardless of how the source
-// was partitioned.
-func TestSharded_TransferAndCopy_CrossShardCounts(t *testing.T) {
-	big := NewLRU[int, int](largeCacheSize)
-	small := NewLRU[int, int](10)
-
-	for i := 0; i < 8; i++ {
-		big.Set(i, i*10)
-	}
-
-	big.CopyTo(small)
-	if got := small.Count(); got != 8 {
-		t.Errorf("CopyTo big->small: Count() = %d, want 8", got)
-	}
-	if got := big.Count(); got != 8 {
-		t.Errorf("CopyTo must not remove from source: Count() = %d, want 8", got)
-	}
-
-	big.TransferTo(small)
-	if got := big.Count(); got != 0 {
-		t.Errorf("TransferTo big->small: source Count() = %d, want 0", got)
-	}
-}

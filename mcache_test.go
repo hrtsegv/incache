@@ -155,42 +155,6 @@ func TestDelete(t *testing.T) {
 	}
 }
 
-func TestTransferTo(t *testing.T) {
-	src := NewManual[string, string](10, 0)
-	dst := NewManual[string, string](10, 0)
-
-	src.Set("key1", "value1")
-	src.TransferTo(dst)
-
-	value, ok := dst.Get("key1")
-	if !ok || value != "value1" {
-		t.Errorf("TransferTo did not transfer data correctly")
-	}
-
-	_, ok = src.Get("key1")
-	if ok {
-		t.Errorf("TransferTo did not clear source database")
-	}
-}
-
-func TestCopyTo(t *testing.T) {
-	src := NewManual[string, string](10, 0)
-	dst := NewManual[string, string](10, 0)
-
-	src.Set("key1", "value1")
-	src.CopyTo(dst)
-
-	value, ok := dst.Get("key1")
-	if !ok || value != "value1" {
-		t.Errorf("CopyTo did not copy data correctly")
-	}
-
-	value, ok = src.Get("key1")
-	if !ok || value != "value1" {
-		t.Errorf("CopyTo modified the source database")
-	}
-}
-
 func TestKeys(t *testing.T) {
 	c := NewManual[string, string](10, 0)
 

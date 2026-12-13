@@ -64,13 +64,6 @@ func main() {
 	// Get all keys
 	fmt.Println("Keys:", c.Keys())
 
-	// Transfer data to another cache
-	c2 := incache.NewLRU[string, int](10)
-	c.TransferTo(c2)
-
-	// Copy data to another cache
-	c3 := incache.NewLRU[string, int](10)
-	c2.CopyTo(c3)
 }
 ```
 
@@ -250,7 +243,7 @@ Actual gains depend on your workload's key distribution, `GOMAXPROCS`, and how c
 
 ### Thread Safety
 
-All cache implementations use `sync.Mutex` (per-shard, see Sharding above) for thread safety. The `TransferTo` and `CopyTo` operations are designed to be deadlock-safe by not holding multiple locks simultaneously, including when source and destination have different shard counts.
+All cache implementations use `sync.Mutex` (per-shard, see Sharding above) for thread safety.
 
 ### Contributing
 

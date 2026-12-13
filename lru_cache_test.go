@@ -113,51 +113,6 @@ func TestDelete_LRU(t *testing.T) {
 	}
 }
 
-func TestTransferTo_LRU(t *testing.T) {
-	c := NewLRU[string, string](10)
-
-	c.Set("key1", "value1")
-	c.Set("key2", "value2")
-	c.Set("key3", "value3")
-	c.Set("key4", "value4")
-	c.Set("key5", "value5")
-
-	c2 := NewLRU[string, string](10)
-
-	c.TransferTo(c2)
-
-	if _, ok := c2.Get("key1"); !ok {
-		t.Errorf("TransferTo failed")
-	}
-
-	if c.Len() != 0 || c2.Len() != 5 {
-		t.Errorf("TransferTo failed: src.Len=%d, dst.Len=%d", c.Len(), c2.Len())
-	}
-}
-
-func TestCopyTo_LRU(t *testing.T) {
-	c := NewLRU[string, string](10)
-
-	c.Set("key1", "value1")
-	c.Set("key2", "value2")
-	c.Set("key3", "value3")
-	c.Set("key4", "value4")
-	c.Set("key5", "value5")
-	c.SetWithTimeout("key6", "value6", time.Second)
-
-	c2 := NewLRU[string, string](10)
-
-	c.CopyTo(c2)
-
-	if _, ok := c2.Get("key1"); !ok {
-		t.Errorf("CopyTo failed")
-	}
-
-	if c.Len() != 6 || c2.Len() != 6 {
-		t.Errorf("CopyTo failed: src.Len=%d, dst.Len=%d", c.Len(), c2.Len())
-	}
-}
-
 func TestKeys_LRU(t *testing.T) {
 	c := NewLRU[string, string](10)
 
