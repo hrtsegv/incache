@@ -1,6 +1,7 @@
 package incache
 
 import (
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -234,7 +235,7 @@ func TestMCache_EvictionPrefersExpired(t *testing.T) {
 func TestNumShardsFor_AlwaysPowerOfTwo(t *testing.T) {
 	for _, size := range []int{
 		0, 1, 2, 7, 100, shardingThreshold - 1, shardingThreshold,
-		shardingThreshold + 1, 5000, 100_000, 10_000_000, 1 << 40,
+		shardingThreshold + 1, 5000, 100_000, 10_000_000, math.MaxInt,
 	} {
 		n := numShardsFor(size)
 		if n < 1 {

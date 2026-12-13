@@ -1,6 +1,9 @@
 package incache
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestNumShardsFor_SmallSizesUseOneShard(t *testing.T) {
 	// Below the sharding threshold, caches must use exactly one shard so
@@ -23,8 +26,8 @@ func TestNumShardsFor_LargeSizesShard(t *testing.T) {
 }
 
 func TestNumShardsFor_NeverExceedsMaxShards(t *testing.T) {
-	if n := numShardsFor(1 << 40); n > maxShards {
-		t.Errorf("numShardsFor(2^40) = %d, want <= maxShards (%d)", n, maxShards)
+	if n := numShardsFor(math.MaxInt); n > maxShards {
+		t.Errorf("numShardsFor(math.MaxInt) = %d, want <= maxShards (%d)", n, maxShards)
 	}
 }
 
@@ -99,7 +102,7 @@ func TestShardSizes_AllPositiveForNonZeroTotal(t *testing.T) {
 	sizes := []int{
 		1, 2, 3, 7, 10,
 		shardingThreshold - 1, shardingThreshold, shardingThreshold + 1,
-		maxShards * 2, 10_000, 100_000, 1 << 20, 1 << 40,
+		maxShards * 2, 10_000, 100_000, 1 << 20, math.MaxInt,
 	}
 	for _, size := range sizes {
 		n := numShardsFor(size)
