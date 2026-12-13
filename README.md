@@ -130,6 +130,10 @@ func main() {
 
 `GetOrSet` and `GetOrSetWithTimeout` return the cached value if present, or compute and store it otherwise. Concurrent callers that miss on the same key are coalesced onto a single call to the compute function, so a hot key expiring doesn't trigger a stampede of duplicate (often expensive) work like a database query or an upstream API call:
 
+If the loader panics, the leader and every caller coalesced on that key panic
+with a wrapper preserving the original panic value and stack. Nothing is
+cached from the panicking call.
+
 ```go
 package main
 

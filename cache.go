@@ -66,11 +66,14 @@ type Cache[K comparable, V any] interface {
 	// an expiration time, and returns it. Concurrent GetOrSet calls for the
 	// same missing key are coalesced so fn runs at most once at a time per
 	// key; an error from fn is returned to every waiter and nothing is
-	// cached.
+	// cached. If fn panics, the panic is re-raised with its original value
+	// and stack in the leader and every coalesced caller; nothing is cached.
 	GetOrSet(k K, fn func() (V, error)) (V, error)
 
 	// GetOrSetWithTimeout is GetOrSet, but stores a successful result with
-	// an expiration time.
+	// an expiration time. If fn panics, the panic is re-raised with its
+	// original value and stack in the leader and every coalesced caller;
+	// nothing is cached.
 	GetOrSetWithTimeout(k K, fn func() (V, error), timeout time.Duration) (V, error)
 
 	// GetAll retrieves all non-expired key-value pairs from the cache.
