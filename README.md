@@ -1,8 +1,19 @@
-## incache
+<h1 align="center">
+  <img src="assets/incache-banner.svg" alt="incache: fast, bounded, in-process caching for Go" width="100%">
+</h1>
 
-A high-performance, thread-safe in-memory cache library for Go. Designed to be embedded in monolith backend servers where a centralized cache like Redis is not needed.
+<p align="center">
+  <a href="https://github.com/knbr13/incache/actions/workflows/ci.yaml"><img src="https://github.com/knbr13/incache/actions/workflows/ci.yaml/badge.svg?branch=main" alt="Go Test and lint"></a>
+  <a href="https://pkg.go.dev/github.com/hrtsegv/incache"><img src="https://pkg.go.dev/badge/github.com/hrtsegv/incache.svg" alt="Go Reference"></a>
+  <a href="https://github.com/knbr13/incache/blob/main/LICENSE"><img src="https://img.shields.io/github/license/knbr13/incache" alt="MIT License"></a>
+  <img src="https://img.shields.io/badge/Go-1.25%2B-00ADD8?logo=go" alt="Go 1.25 or newer">
+</p>
 
-### Features
+<p align="center">
+  A generic, thread-safe cache for Go services: choose LRU, LFU, manual expiration, or explicitly turn caching off.
+</p>
+
+## Features
 
 - **Multiple eviction policies**: LRU (Least Recently Used), LFU (Least Frequently Used), and Manual (no automatic eviction policy)
 - **Explicit cache disabling**: `NoopCache` preserves the cache API and coalesces concurrent `GetOrSet` loads without storing values
@@ -14,7 +25,7 @@ A high-performance, thread-safe in-memory cache library for Go. Designed to be e
 - **Generic types**: Full support for Go generics
 - **Zero dependencies**: Only uses Go standard library
 
-### Installation
+## Installation
 
 ```bash
 go get github.com/hrtsegv/incache
@@ -22,7 +33,7 @@ go get github.com/hrtsegv/incache
 
 Requires Go 1.25 or later (the module pins `go 1.25.5`) - sharding uses `hash/maphash.Comparable`, added to the standard library in Go 1.24.
 
-### Cache Types
+## Cache types
 
 | Type | Eviction Policy | Use Case |
 |------|-----------------|----------|
@@ -31,45 +42,27 @@ Requires Go 1.25 or later (the module pins `go 1.25.5`) - sharding uses `hash/ma
 | `MCache` | Manual/Random | Simple caching with background expiration cleanup |
 | `NoopCache` | None | Explicitly disable storage while retaining the cache API and `GetOrSet` load coalescing |
 
-### Example
+## Quick start
 
 ```go
 package main
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/hrtsegv/incache"
 )
 
 func main() {
-	// Create a new LRU Cache with capacity of 10 items
-	c := incache.NewLRU[string, int](10)
-
-	// Set some key-value pairs
-	c.Set("one", 1)
-	c.Set("two", 2)
-	c.Set("three", 3)
-
-	// Set with expiration
-	c.SetWithTimeout("four", 4, time.Second*30)
-
-	// Get values by key
-	if v, ok := c.Get("one"); ok {
-		fmt.Println("Value for 'one':", v)
+	cache := incache.NewLRU[string, string](10_000)
+	cache.Set("user:42", "Ada")
+	if user, ok := cache.Get("user:42"); ok {
+		fmt.Printf("Hello, %s\n", user)
 	}
-
-	// Delete a key
-	c.Delete("one")
-
-	// Get all keys
-	fmt.Println("Keys:", c.Keys())
-
 }
 ```
 
-### LFU Cache Example
+## LFU cache
 
 ```go
 package main
@@ -104,7 +97,7 @@ func main() {
 }
 ```
 
-### Manual Cache with Background Expiration
+## Manual cache with background expiration
 
 ```go
 package main
@@ -126,7 +119,7 @@ func main() {
 }
 ```
 
-### Cache Stampede Protection
+## Cache-stampede protection
 
 `GetOrSet` and `GetOrSetWithTimeout` return the cached value if present, or compute and store it otherwise. Concurrent callers that miss on the same key are coalesced onto a single call to the compute function, so a hot key expiring doesn't trigger a stampede of duplicate (often expensive) work like a database query or an upstream API call:
 
@@ -163,7 +156,7 @@ func main() {
 }
 ```
 
-### Using the Cache Interface
+## Using the cache interface
 
 All cache types implement the `Cache` interface, allowing you to write polymorphic code:
 
@@ -191,7 +184,7 @@ func main() {
 }
 ```
 
-### API Reference
+## API reference
 
 All cache types provide the following methods:
 
@@ -220,7 +213,7 @@ Additional methods for `MCache`:
 |--------|-------------|
 | `Close()` | Stops background goroutine and clears cache |
 
-#### Zero Size
+### Zero size
 
 Passing `size == 0` to `NewLRU`, `NewLFU`, or `NewManual` creates a cache that stores nothing (it does **not** mean unlimited capacity):
 
@@ -230,7 +223,7 @@ Passing `size == 0` to `NewLRU`, `NewLFU`, or `NewManual` creates a cache that s
 - `NewManual(0, interval)` starts no background sweeper goroutine.
 - `Stats()` always reports all zeros (`Hits=0, Misses=0, Evictions=0`).
 
-### No-op cache
+## No-op cache
 
 Use `NewNoop` when you want to explicitly disable caching while keeping code
 working against the same `Cache` interface—for example, when a configuration
@@ -248,7 +241,7 @@ because the cache contains a mutex through its flight group, do not copy it
 after first use. Unlike `MCache`, `NoopCache` has no background goroutine and
 does not need `Close`.
 
-### Performance
+## Performance
 
 - **LRU Cache**: O(1) for Get, Set, Delete, using a hashmap plus an intrusive doubly linked list
 - **LFU Cache**: O(1) for Get, Set, Delete, using intrusive frequency buckets
@@ -258,7 +251,7 @@ Entries are stored as list nodes directly rather than boxed inside `container/li
 
 When `MCache` is full it makes room by sampling a small, fixed number of entries and dropping an expired one if the sample turns one up, falling back to an arbitrary entry otherwise. Sampling is what keeps eviction O(1); because Go randomizes where a map range starts, a short sample is a random sample of the shard.
 
-#### Sharding
+### Sharding
 
 Caches at or above a size threshold (1024 entries) are internally split into shards - each with its own lock and eviction state - selected by hashing the key with `hash/maphash.Comparable`. This is transparent: construction, method signatures and return values are unchanged. Smaller caches keep exactly one shard, which is identical to the single-lock behavior below the threshold: one lock, one eviction list, strictly global LRU/LFU order.
 
@@ -279,10 +272,10 @@ Both columns come from the same code, with `shardingThreshold` raised past the c
 
 Actual gains depend on your workload's key distribution, `GOMAXPROCS`, and how contended the cache actually is - run `make bench` (or `go test -bench=. -benchmem ./...`) on your own hardware for numbers that matter to your use case.
 
-### Thread Safety
+## Thread safety
 
 All cache implementations use `sync.Mutex` (per-shard, see Sharding above) for thread safety.
 
-### Contributing
+## Contributing
 
 Contributions are welcome! If you find any bugs or have suggestions for improvements, please open an issue or submit a pull request on GitHub.
