@@ -1,5 +1,5 @@
 <h1 align="center">
-  <img src="assets/incache-banner.svg" alt="incache: fast, bounded, in-process caching for Go" width="100%">
+  <img src="assets/incache-sharded-cache-banner.png" alt="incache: fast, bounded caching for Go, with LRU, LFU, manual expiration, thread safety, sharding, generics, and zero dependencies" width="100%">
 </h1>
 
 <p align="center">
