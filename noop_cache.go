@@ -38,7 +38,11 @@ func (c *NoopCache[K, V]) Set(K, V) {}
 
 func (c *NoopCache[K, V]) SetWithTimeout(K, V, time.Duration) {}
 
-func (c *NoopCache[K, V]) Delete(K) {}
+// Delete has nothing to remove, but like Delete on any other cache it keeps
+// later GetOrSet calls from joining a load that started before it.
+func (c *NoopCache[K, V]) Delete(k K) {
+	c.flight.forget(k)
+}
 
 func (c *NoopCache[K, V]) NotFoundSet(K, V) bool {
 	return false
@@ -49,11 +53,11 @@ func (c *NoopCache[K, V]) NotFoundSetWithTimeout(K, V, time.Duration) bool {
 }
 
 func (c *NoopCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
-	return c.flight.do(k, fn)
+	return c.flight.do(k, func(*call[V]) (V, error) { return fn() })
 }
 
 func (c *NoopCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), _ time.Duration) (V, error) {
-	return c.flight.do(k, fn)
+	return c.GetOrSet(k, fn)
 }
 
 func (c *NoopCache[K, V]) GetAll() map[K]V {
@@ -64,7 +68,10 @@ func (c *NoopCache[K, V]) Keys() []K {
 	return make([]K, 0)
 }
 
-func (c *NoopCache[K, V]) Purge() {}
+// Purge is Delete for every key.
+func (c *NoopCache[K, V]) Purge() {
+	c.flight.forgetAll()
+}
 
 func (c *NoopCache[K, V]) Count() int {
 	return 0

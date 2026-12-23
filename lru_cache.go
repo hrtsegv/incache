@@ -270,6 +270,19 @@ func (s *lruShard[K, V]) setLocked(k K, v V, exp time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.flight.forget(k)
+	s.set(k, v, exp)
+}
+
+// setLoaded stores a value loaded by cl, unless the key was written or deleted
+// while it was loading.
+func (s *lruShard[K, V]) setLoaded(cl *call[V], k K, v V, exp time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if cl.forgotten {
+		return
+	}
 	s.set(k, v, exp)
 }
 
@@ -307,6 +320,7 @@ func (s *lruShard[K, V]) notFoundSet(k K, v V, t time.Duration) bool {
 		s.removeEntry(e)
 	}
 
+	s.flight.forget(k)
 	s.set(k, v, t)
 	return true
 }
@@ -314,33 +328,11 @@ func (s *lruShard[K, V]) notFoundSet(k K, v V, t time.Duration) bool {
 // GetOrSet returns the existing value for k if present and not expired.
 // Otherwise it calls fn to compute a value, stores the result with Set, and
 // returns it. Concurrent GetOrSet calls for the same missing key are
-// coalesced so fn runs at most once at a time per key; an error from fn is
-// returned to every waiter and nothing is cached.
+// coalesced into one call to fn; an error from fn is returned to every waiter
+// and nothing is cached. If k is written or deleted while fn runs, its result
+// is returned but not cached.
 func (c *LRUCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
-	s := c.shardFor(k)
-	if c.size > 0 {
-		if v, ok := s.get(k); ok {
-			return v, nil
-		}
-	}
-
-	return s.flight.do(k, func() (V, error) {
-		if c.size > 0 {
-			if v, ok := s.peek(k); ok {
-				return v, nil
-			}
-		}
-
-		v, err := fn()
-		if err != nil {
-			return v, err
-		}
-
-		if c.size > 0 {
-			s.setLocked(k, v, 0)
-		}
-		return v, nil
-	})
+	return c.GetOrSetWithTimeout(k, fn, 0)
 }
 
 // GetOrSetWithTimeout is GetOrSet, but stores a successful result with
@@ -353,7 +345,7 @@ func (c *LRUCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout 
 		}
 	}
 
-	return s.flight.do(k, func() (V, error) {
+	return s.flight.do(k, func(cl *call[V]) (V, error) {
 		if c.size > 0 {
 			if v, ok := s.peek(k); ok {
 				return v, nil
@@ -366,7 +358,7 @@ func (c *LRUCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout 
 		}
 
 		if c.size > 0 {
-			s.setLocked(k, v, timeout)
+			s.setLoaded(cl, k, v, timeout)
 		}
 		return v, nil
 	})
@@ -381,6 +373,7 @@ func (s *lruShard[K, V]) delete(k K) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.flight.forget(k)
 	if e, ok := s.m[k]; ok {
 		s.removeEntry(e)
 	}
@@ -425,6 +418,7 @@ func (s *lruShard[K, V]) purge() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	s.flight.forgetAll()
 	s.m = make(map[K]*lruEntry[K, V])
 	s.head = nil
 	s.ttlCount = 0

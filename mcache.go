@@ -151,6 +151,27 @@ func (s *mcacheShard[K, V]) set(k K, v V, timeout time.Duration) {
 		return
 	}
 
+	s.flight.forget(k)
+	s.store(k, v, timeout)
+}
+
+// setLoaded stores a value loaded by cl, unless the key was written or deleted
+// while it was loading.
+func (s *mcacheShard[K, V]) setLoaded(cl *call[V], k K, v V, timeout time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	// See set: guards against Close having landed since the closed check.
+	if s.m == nil || cl.forgotten {
+		return
+	}
+
+	s.store(k, v, timeout)
+}
+
+// store adds or updates an entry, evicting if the shard is full. It assumes
+// s.mu is already held by the caller and that the cache is not closed.
+func (s *mcacheShard[K, V]) store(k K, v V, timeout time.Duration) {
 	var expireAt int64
 	if timeout > 0 {
 		expireAt = time.Now().Add(timeout).UnixNano()
@@ -193,19 +214,8 @@ func (s *mcacheShard[K, V]) notFoundSet(k K, v V, timeout time.Duration) bool {
 		delete(s.m, k)
 	}
 
-	var expireAt int64
-	if timeout > 0 {
-		expireAt = time.Now().Add(timeout).UnixNano()
-	}
-
-	if len(s.m) >= s.size {
-		s.evictOne()
-	}
-
-	s.m[k] = valueWithTimeout[V]{
-		value:    v,
-		expireAt: expireAt,
-	}
+	s.flight.forget(k)
+	s.store(k, v, timeout)
 	return true
 }
 
@@ -276,33 +286,11 @@ func (s *mcacheShard[K, V]) peek(k K) (v V, b bool) {
 // GetOrSet returns the existing value for k if present and not expired.
 // Otherwise it calls fn to compute a value, stores the result with Set, and
 // returns it. Concurrent GetOrSet calls for the same missing key are
-// coalesced so fn runs at most once at a time per key; an error from fn is
-// returned to every waiter and nothing is cached.
+// coalesced into one call to fn; an error from fn is returned to every waiter
+// and nothing is cached. If k is written or deleted while fn runs, its result
+// is returned but not cached.
 func (c *MCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
-	s := c.shardFor(k)
-	if c.size > 0 {
-		if v, ok := s.get(k); ok {
-			return v, nil
-		}
-	}
-
-	return s.flight.do(k, func() (V, error) {
-		if c.size > 0 {
-			if v, ok := s.peek(k); ok {
-				return v, nil
-			}
-		}
-
-		v, err := fn()
-		if err != nil {
-			return v, err
-		}
-
-		if c.size > 0 {
-			s.set(k, v, 0)
-		}
-		return v, nil
-	})
+	return c.GetOrSetWithTimeout(k, fn, 0)
 }
 
 // GetOrSetWithTimeout is GetOrSet, but stores a successful result with
@@ -315,7 +303,7 @@ func (c *MCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout ti
 		}
 	}
 
-	return s.flight.do(k, func() (V, error) {
+	return s.flight.do(k, func(cl *call[V]) (V, error) {
 		if c.size > 0 {
 			if v, ok := s.peek(k); ok {
 				return v, nil
@@ -328,7 +316,7 @@ func (c *MCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout ti
 		}
 
 		if c.size > 0 {
-			s.set(k, v, timeout)
+			s.setLoaded(cl, k, v, timeout)
 		}
 		return v, nil
 	})
@@ -364,6 +352,8 @@ func (c *MCache[K, V]) Delete(k K) {
 func (s *mcacheShard[K, V]) delete(k K) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.flight.forget(k)
 	delete(s.m, k)
 }
 
@@ -447,6 +437,7 @@ func (s *mcacheShard[K, V]) purge() {
 		return
 	}
 
+	s.flight.forgetAll()
 	s.m = make(map[K]valueWithTimeout[V])
 }
 
