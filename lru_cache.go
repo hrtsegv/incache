@@ -26,6 +26,10 @@ type lruEntry[K comparable, V any] struct {
 // only strictly global for small caches (below the sharding threshold);
 // larger caches evict the least-recently-used item per shard, which
 // approximates - but does not guarantee - a single global LRU order.
+//
+// Expired entries are evicted ahead of live ones when a small sample of the
+// shard finds one, whatever their place in the LRU order.
+//
 // GetAll, Keys, Count and Purge each lock one shard at a time rather than
 // the whole cache, so they are not an atomic snapshot under concurrent
 // writes, matching the pre-sharding behavior at the single-map level.
@@ -45,6 +49,11 @@ type lruShard[K comparable, V any] struct {
 	// head.prev is the least recently used entry - the eviction candidate -
 	// and no sentinel node is needed. A nil head means the shard is empty.
 	head *lruEntry[K, V]
+
+	// ttlCount is how many entries have an expiration time. Eviction only
+	// looks for expired entries when it is non-zero, so caches that never
+	// use TTLs pay nothing for the search.
+	ttlCount int
 
 	hits      uint64
 	misses    uint64
@@ -137,6 +146,9 @@ func (s *lruShard[K, V]) moveToFront(e *lruEntry[K, V]) {
 // removeEntry drops e from both the map and the recency list.
 // It assumes s.mu is already held by the caller.
 func (s *lruShard[K, V]) removeEntry(e *lruEntry[K, V]) {
+	if e.expireAt > 0 {
+		s.ttlCount--
+	}
 	delete(s.m, e.key)
 	s.unlink(e)
 }
@@ -415,6 +427,7 @@ func (s *lruShard[K, V]) purge() {
 
 	s.m = make(map[K]*lruEntry[K, V])
 	s.head = nil
+	s.ttlCount = 0
 }
 
 // Count returns the number of non-expired key-value pairs currently stored in the cache.
@@ -481,6 +494,12 @@ func (s *lruShard[K, V]) set(k K, v V, exp time.Duration) {
 	}
 
 	if e, ok := s.m[k]; ok {
+		if e.expireAt > 0 {
+			s.ttlCount--
+		}
+		if expireAt > 0 {
+			s.ttlCount++
+		}
 		e.value = v
 		e.expireAt = expireAt
 		s.moveToFront(e)
@@ -498,18 +517,50 @@ func (s *lruShard[K, V]) set(k K, v V, exp time.Duration) {
 	}
 	s.pushFront(e)
 	s.m[k] = e
+	if expireAt > 0 {
+		s.ttlCount++
+	}
 }
 
-// evict removes the i least recently used entries.
+// evict removes i entries, taking an expired one if evictExpired finds it and
+// the least recently used one otherwise.
 // It assumes s.mu is already held by the caller.
 func (s *lruShard[K, V]) evict(i int) {
 	for j := 0; j < i; j++ {
 		if s.head == nil {
 			return
 		}
+		if s.evictExpired() {
+			continue
+		}
 		// The list is circular, so head.prev is its tail: the least
 		// recently used entry.
 		s.removeEntry(s.head.prev)
 		s.evictions++
 	}
+}
+
+// evictExpired removes one expired entry if a small sample of the shard turns
+// one up, and reports whether it did. Like MCache's evictOne it inspects a
+// bounded number of entries, which keeps inserting into a full cache O(1). It
+// assumes s.mu is already held by the caller.
+func (s *lruShard[K, V]) evictExpired() bool {
+	if s.ttlCount == 0 {
+		return false
+	}
+
+	now := time.Now().UnixNano()
+	sampled := 0
+	for _, e := range s.m {
+		if e.expireAt > 0 && e.expireAt < now {
+			s.removeEntry(e)
+			s.evictions++
+			return true
+		}
+		sampled++
+		if sampled >= evictSampleSize {
+			break
+		}
+	}
+	return false
 }

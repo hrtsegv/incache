@@ -28,6 +28,11 @@ type lfuEntry[K comparable, V any] struct {
 // only strictly by global frequency for small caches (below the sharding
 // threshold); larger caches evict the least-frequently-used item per shard,
 // which approximates - but does not guarantee - a single global order.
+//
+// Expired entries are evicted ahead of live ones when a small sample of the
+// shard finds one, whatever their frequency. Otherwise an entry that was
+// popular before it expired would hold its place indefinitely.
+//
 // GetAll, Keys, Count and Purge each lock one shard at a time rather than
 // the whole cache, so they are not an atomic snapshot under concurrent
 // writes, matching the pre-sharding behavior at the single-map level.
@@ -57,6 +62,11 @@ type lfuShard[K comparable, V any] struct {
 	// updateMinFreq, which keeps Delete O(1) instead of making every delete
 	// that empties a bucket scan all of them.
 	minFreq uint
+
+	// ttlCount is how many entries have an expiration time. Eviction only
+	// looks for expired entries when it is non-zero, so caches that never
+	// use TTLs pay nothing for the search.
+	ttlCount int
 
 	hits      uint64
 	misses    uint64
@@ -155,6 +165,9 @@ func (s *lfuShard[K, V]) incrementFreq(e *lfuEntry[K, V]) {
 // starting point for eviction, which repairs it if it has gone stale.
 // It assumes s.mu is already held by the caller.
 func (s *lfuShard[K, V]) removeEntry(e *lfuEntry[K, V]) {
+	if e.expireAt > 0 {
+		s.ttlCount--
+	}
 	s.freqRemove(e.freq, e)
 	delete(s.items, e.key)
 }
@@ -204,8 +217,22 @@ func (s *lfuShard[K, V]) set(key K, value V, exp time.Duration) {
 		expireAt = time.Now().Add(exp).UnixNano()
 	}
 
+	e, ok := s.items[key]
+	if ok && e.expireAt > 0 && e.expireAt < time.Now().UnixNano() {
+		// The old entry has expired, so this is a new insert: drop it
+		// rather than let the new value inherit its frequency.
+		s.removeEntry(e)
+		ok = false
+	}
+
 	// Check if key already exists
-	if e, ok := s.items[key]; ok {
+	if ok {
+		if e.expireAt > 0 {
+			s.ttlCount--
+		}
+		if expireAt > 0 {
+			s.ttlCount++
+		}
 		e.value = value
 		e.expireAt = expireAt
 		s.incrementFreq(e)
@@ -218,7 +245,7 @@ func (s *lfuShard[K, V]) set(key K, value V, exp time.Duration) {
 	}
 
 	// Create new entry with frequency 1
-	e := &lfuEntry[K, V]{
+	e = &lfuEntry[K, V]{
 		key:      key,
 		value:    value,
 		freq:     1,
@@ -227,6 +254,9 @@ func (s *lfuShard[K, V]) set(key K, value V, exp time.Duration) {
 	s.freqPushFront(1, e)
 	s.items[key] = e
 	s.minFreq = 1
+	if expireAt > 0 {
+		s.ttlCount++
+	}
 }
 
 // Get retrieves the value associated with the given key from the cache.
@@ -464,6 +494,7 @@ func (s *lfuShard[K, V]) purge() {
 	s.items = make(map[K]*lfuEntry[K, V])
 	s.freqHeads = make(map[uint]*lfuEntry[K, V])
 	s.minFreq = 0
+	s.ttlCount = 0
 }
 
 // Count returns the number of non-expired key-value pairs currently stored in the cache.
@@ -535,11 +566,16 @@ func (s *lfuShard[K, V]) deleteKey(k K) {
 	}
 }
 
-// evict removes n entries with the lowest frequency - O(1) per entry,
-// apart from the rare updateMinFreq scan when minFreq has gone stale.
+// evict removes n entries, taking an expired one if evictExpired finds it and
+// the one with the lowest frequency otherwise - O(1) per entry, apart from the
+// rare updateMinFreq scan when minFreq has gone stale.
 // It assumes s.mu is already held by the caller.
 func (s *lfuShard[K, V]) evict(n int) {
 	for i := 0; i < n && len(s.items) > 0; i++ {
+		if s.evictExpired() {
+			continue
+		}
+
 		head, ok := s.freqHeads[s.minFreq]
 		if !ok {
 			// minFreq is a lower bound that deletions have left behind;
@@ -556,4 +592,29 @@ func (s *lfuShard[K, V]) evict(n int) {
 		s.removeEntry(head.prev)
 		s.evictions++
 	}
+}
+
+// evictExpired removes one expired entry if a small sample of the shard turns
+// one up, and reports whether it did. Like MCache's evictOne it inspects a
+// bounded number of entries, which keeps inserting into a full cache O(1). It
+// assumes s.mu is already held by the caller.
+func (s *lfuShard[K, V]) evictExpired() bool {
+	if s.ttlCount == 0 {
+		return false
+	}
+
+	now := time.Now().UnixNano()
+	sampled := 0
+	for _, e := range s.items {
+		if e.expireAt > 0 && e.expireAt < now {
+			s.removeEntry(e)
+			s.evictions++
+			return true
+		}
+		sampled++
+		if sampled >= evictSampleSize {
+			break
+		}
+	}
+	return false
 }
