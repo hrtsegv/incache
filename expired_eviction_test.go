@@ -35,6 +35,19 @@ func (c *LFUCache[K, V]) expireNow() {
 	}
 }
 
+func (c *MCache[K, V]) expireNow() {
+	for _, s := range c.shards {
+		s.mu.Lock()
+		for k, v := range s.m {
+			if v.expireAt > 0 {
+				v.expireAt = 1
+				s.m[k] = v
+			}
+		}
+		s.mu.Unlock()
+	}
+}
+
 type expirableCache interface {
 	Cache[int, int]
 	expireNow()
