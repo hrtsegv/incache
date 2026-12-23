@@ -482,10 +482,7 @@ func (c *LRUCache[K, V]) Stats() Stats {
 
 // set assumes s.mu is already held by the caller.
 func (s *lruShard[K, V]) set(k K, v V, exp time.Duration) {
-	var expireAt int64
-	if exp > 0 {
-		expireAt = time.Now().Add(exp).UnixNano()
-	}
+	expireAt := expiryFor(exp)
 
 	if e, ok := s.m[k]; ok {
 		if e.expireAt > 0 {

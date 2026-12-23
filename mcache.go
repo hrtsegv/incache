@@ -172,10 +172,7 @@ func (s *mcacheShard[K, V]) setLoaded(cl *call[V], k K, v V, timeout time.Durati
 // store adds or updates an entry, evicting if the shard is full. It assumes
 // s.mu is already held by the caller and that the cache is not closed.
 func (s *mcacheShard[K, V]) store(k K, v V, timeout time.Duration) {
-	var expireAt int64
-	if timeout > 0 {
-		expireAt = time.Now().Add(timeout).UnixNano()
-	}
+	expireAt := expiryFor(timeout)
 
 	// If key exists, just update
 	if _, ok := s.m[k]; ok {

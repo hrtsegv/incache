@@ -225,10 +225,7 @@ func (s *lfuShard[K, V]) setLoaded(cl *call[V], key K, value V, exp time.Duratio
 
 // set assumes s.mu is already held by the caller.
 func (s *lfuShard[K, V]) set(key K, value V, exp time.Duration) {
-	var expireAt int64
-	if exp > 0 {
-		expireAt = time.Now().Add(exp).UnixNano()
-	}
+	expireAt := expiryFor(exp)
 
 	e, ok := s.items[key]
 	if ok && e.expireAt > 0 && e.expireAt < time.Now().UnixNano() {
