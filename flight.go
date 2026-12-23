@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 )
 
 var errGoexit = errors.New("runtime.Goexit was called")
@@ -42,6 +43,12 @@ type call[V any] struct {
 	wg  sync.WaitGroup
 	val V
 	err error
+
+	// forgotten is set once a write to the key has outdated this call: its
+	// result may predate the write, so it must not be cached. Shards set it
+	// with both their own lock and the group's lock held, so either one is
+	// enough to read it. NoopCache has no shard and uses the group's lock.
+	forgotten bool
 }
 
 // flightGroup coalesces concurrent calls for the same key into a single
@@ -55,15 +62,23 @@ type call[V any] struct {
 // itself: the map lock is released before fn runs and re-acquired only to
 // remove the completed entry, so a slow fn for one key never blocks callers
 // working on other keys.
+//
+// Shards call forget while holding their own lock, so the lock order is shard
+// first, group second. do never takes a shard lock while holding the group's.
 type flightGroup[K comparable, V any] struct {
 	mu sync.Mutex
 	m  map[K]*call[V]
+	// n mirrors len(m) so that writes can skip mu when nothing is in flight.
+	n atomic.Int64
 }
 
 // do runs fn for k, or waits for and returns the result of an already
 // in-flight call for the same key. A panic or runtime.Goexit from fn propagates
 // to the leader and every caller coalesced on that key.
-func (g *flightGroup[K, V]) do(k K, fn func() (V, error)) (V, error) {
+//
+// fn receives its own call so that it can check, under the shard lock, whether
+// the call has been forgotten before caching the result.
+func (g *flightGroup[K, V]) do(k K, fn func(*call[V]) (V, error)) (V, error) {
 	g.mu.Lock()
 	if c, ok := g.m[k]; ok {
 		g.mu.Unlock()
@@ -83,6 +98,7 @@ func (g *flightGroup[K, V]) do(k K, fn func() (V, error)) (V, error) {
 		g.m = make(map[K]*call[V])
 	}
 	g.m[k] = c
+	g.n.Store(int64(len(g.m)))
 	g.mu.Unlock()
 
 	normalReturn := false
@@ -95,7 +111,12 @@ func (g *flightGroup[K, V]) do(k K, fn func() (V, error)) (V, error) {
 		}
 
 		g.mu.Lock()
-		delete(g.m, k)
+		// A forgotten call is no longer in the map, and k may already belong
+		// to a newer call that must stay joinable.
+		if !c.forgotten {
+			delete(g.m, k)
+			g.n.Store(int64(len(g.m)))
+		}
 		c.wg.Done()
 		g.mu.Unlock()
 
@@ -104,7 +125,50 @@ func (g *flightGroup[K, V]) do(k K, fn func() (V, error)) (V, error) {
 		}
 	}()
 
-	c.val, c.err = fn()
+	c.val, c.err = fn(c)
 	normalReturn = true
 	return c.val, c.err
+}
+
+// forget detaches the in-flight call for k, if there is one, because k is being
+// written or deleted. Callers already waiting on it still get its result, but
+// the result is not cached and later callers start a new call.
+//
+// A shard must call this while holding its lock, in the same critical section
+// as the write itself. A leader checks forgotten and stores its result under
+// that same lock, so it either stores before the write, which then replaces
+// the value, or sees that it was forgotten.
+//
+// Reading n without mu is safe. If it is 0, any call not yet registered will
+// run its loader after this point, and so after whatever change to the backing
+// data the caller made before writing to the cache.
+func (g *flightGroup[K, V]) forget(k K) {
+	if g.n.Load() == 0 {
+		return
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if c, ok := g.m[k]; ok {
+		c.forgotten = true
+		delete(g.m, k)
+		g.n.Store(int64(len(g.m)))
+	}
+}
+
+// forgetAll is forget for every in-flight call.
+func (g *flightGroup[K, V]) forgetAll() {
+	if g.n.Load() == 0 {
+		return
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	for _, c := range g.m {
+		c.forgotten = true
+	}
+	clear(g.m)
+	g.n.Store(0)
 }

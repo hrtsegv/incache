@@ -123,6 +123,11 @@ func main() {
 
 `GetOrSet` and `GetOrSetWithTimeout` return the cached value if present, or compute and store it otherwise. Concurrent callers that miss on the same key are coalesced onto a single call to the compute function, so a hot key expiring doesn't trigger a stampede of duplicate (often expensive) work like a database query or an upstream API call:
 
+If a key is written or deleted while its loader is running, the loader's result
+goes to the callers already waiting for it but is not cached. Updating your
+database and then calling `Delete(key)` is therefore safe: a load that read the
+old value cannot put it back, and later callers load again.
+
 If the loader panics, the leader and every caller coalesced on that key panic
 with a wrapper preserving the original panic value and stack. Nothing is
 cached from the panicking call.

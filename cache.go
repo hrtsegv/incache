@@ -64,9 +64,16 @@ type Cache[K comparable, V any] interface {
 	// GetOrSet returns the existing value for k if present and not expired.
 	// Otherwise it calls fn to compute a value, stores the result without
 	// an expiration time, and returns it. Concurrent GetOrSet calls for the
-	// same missing key are coalesced so fn runs at most once at a time per
-	// key; an error from fn is returned to every waiter and nothing is
-	// cached. If fn panics, the panic is re-raised with its original value
+	// same missing key are coalesced into one call to fn; an error from fn
+	// is returned to every waiter and nothing is cached.
+	//
+	// If k is written or deleted (Set, NotFoundSet, Delete, Purge) while fn
+	// runs, fn's result may already be outdated: callers waiting for it
+	// still receive it, but it is not cached. After a Delete or Purge, new
+	// callers run their own fn rather than wait for the outdated one, so two
+	// can briefly run at once for the same key.
+	//
+	// If fn panics, the panic is re-raised with its original value
 	// and stack in the leader and every coalesced caller; nothing is cached.
 	GetOrSet(k K, fn func() (V, error)) (V, error)
 
