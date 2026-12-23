@@ -532,19 +532,6 @@ func (c *MCache[K, V]) Stats() Stats {
 	return st
 }
 
-// evictSampleSize is how many entries eviction inspects while looking for an
-// expired one, both in evictOne below and in LRUCache's and LFUCache's
-// evictExpired. Go randomizes the starting point of a map range, so a
-// short prefix of a range is a random sample of the shard.
-//
-// Four is the knee of the measured curve. Each extra candidate costs real
-// time - advancing a map iterator over a shard that has been churning is
-// far from free - while the odds of turning up an expired entry flatten
-// out: against a shard that is 25%/50% expired, sampling 1 entry finds one
-// 29%/58% of the time, 4 entries finds one 76%/94% of the time, and 8
-// entries only reaches 93%/100% for another 30% on top of the cost.
-const evictSampleSize = 4
-
 // evictOne removes a single item from the shard, preferring an expired one.
 // It samples a bounded number of entries rather than scanning the whole
 // shard, because the scan ran on every insert into a full cache and made
