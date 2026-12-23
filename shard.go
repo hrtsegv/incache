@@ -2,7 +2,9 @@ package incache
 
 import (
 	"hash/maphash"
+	"math"
 	"runtime"
+	"time"
 )
 
 // maxShards caps how many shards a cache is split into, regardless of size
@@ -31,6 +33,24 @@ const shardingThreshold = 1024
 // finds one 29%/58% of the time, 4 entries finds one 76%/94% of the time,
 // and 8 entries only reaches 93%/100% for another 30% on top of the cost.
 const evictSampleSize = 4
+
+// expiryFor returns the expireAt value for an entry stored now with the given
+// non-negative TTL: a Unix nano timestamp, or 0 for an entry that never
+// expires. Besides a zero TTL, that covers TTLs too long for the timestamp to
+// represent (about 235 years), such as math.MaxInt64 used to mean "forever".
+// Letting those overflow would produce a negative expireAt, which some methods
+// would read as live and others as expired.
+func expiryFor(ttl time.Duration) int64 {
+	if ttl <= 0 {
+		return 0
+	}
+
+	now := time.Now().UnixNano()
+	if int64(ttl) > math.MaxInt64-now {
+		return 0
+	}
+	return now + int64(ttl)
+}
 
 // cacheLineSize is the cache line width on the architectures this library
 // targets (64 bytes on amd64 and arm64). It only affects padding, so being

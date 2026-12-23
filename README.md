@@ -199,7 +199,7 @@ All cache types provide the following methods:
 | `Peek(key)` | Returns value and boolean without updating recency or frequency |
 | `Contains(key)` | Reports whether key is present and not expired without updating recency or frequency |
 | `Set(key, value)` | Adds or updates a key-value pair |
-| `SetWithTimeout(key, value, duration)` | Adds with expiration time |
+| `SetWithTimeout(key, value, duration)` | Adds with expiration time (see [Timeouts](#timeouts) for zero and negative values) |
 | `Delete(key)` | Removes a key-value pair |
 | `NotFoundSet(key, value)` | Sets only if key doesn't exist or is expired |
 | `NotFoundSetWithTimeout(key, value, duration)` | Same as above with expiration |
@@ -217,6 +217,14 @@ Additional methods for `MCache`:
 | Method | Description |
 |--------|-------------|
 | `Close()` | Stops background goroutine and clears cache |
+
+### Timeouts
+
+The same rules apply to `SetWithTimeout`, `NotFoundSetWithTimeout` and `GetOrSetWithTimeout`:
+
+- **Positive**: the entry expires after that long. Durations past what can be represented (about 235 years), such as `math.MaxInt64`, mean it never expires.
+- **Zero**: the entry never expires.
+- **Negative**: the entry has already expired, so it is not stored. This is what `time.Until` returns for a past deadline. `SetWithTimeout` also removes any existing entry for the key, `NotFoundSetWithTimeout` returns `false`, and `GetOrSetWithTimeout` returns the loaded value without caching it.
 
 ### Zero size
 

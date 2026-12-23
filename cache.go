@@ -47,7 +47,9 @@ type Cache[K comparable, V any] interface {
 	Set(k K, v V)
 
 	// SetWithTimeout adds or updates a key-value pair in the cache with an expiration time.
-	// A zero or negative timeout stores the entry with no expiration.
+	// A zero timeout means the entry never expires. A negative one means it
+	// already has, as time.Until returns for a past deadline: nothing is
+	// stored, and any existing entry for the key is removed.
 	SetWithTimeout(k K, v V, timeout time.Duration)
 
 	// Delete removes the key-value pair associated with the given key from the cache.
@@ -59,6 +61,7 @@ type Cache[K comparable, V any] interface {
 
 	// NotFoundSetWithTimeout adds a key-value pair with an expiration time only if the key does not exist or is expired.
 	// It returns true if the key was added to the cache, otherwise false.
+	// With a negative timeout nothing is added, so it returns false.
 	NotFoundSetWithTimeout(k K, v V, timeout time.Duration) bool
 
 	// GetOrSet returns the existing value for k if present and not expired.
@@ -78,7 +81,8 @@ type Cache[K comparable, V any] interface {
 	GetOrSet(k K, fn func() (V, error)) (V, error)
 
 	// GetOrSetWithTimeout is GetOrSet, but stores a successful result with
-	// an expiration time. If fn panics, the panic is re-raised with its
+	// an expiration time. With a negative timeout, the result is returned
+	// but not cached. If fn panics, the panic is re-raised with its
 	// original value and stack in the leader and every coalesced caller;
 	// nothing is cached.
 	GetOrSetWithTimeout(k K, fn func() (V, error), timeout time.Duration) (V, error)

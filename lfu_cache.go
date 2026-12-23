@@ -195,6 +195,8 @@ func (c *LFUCache[K, V]) Set(key K, value V) {
 }
 
 // SetWithTimeout adds the key-value pair to the cache with a specified expiration time.
+// A zero timeout means the entry never expires. A negative one means it already
+// has: nothing is stored, and any existing entry for the key is removed.
 func (c *LFUCache[K, V]) SetWithTimeout(key K, value V, exp time.Duration) {
 	if c.size == 0 {
 		return
@@ -225,10 +227,14 @@ func (s *lfuShard[K, V]) setLoaded(cl *call[V], key K, value V, exp time.Duratio
 
 // set assumes s.mu is already held by the caller.
 func (s *lfuShard[K, V]) set(key K, value V, exp time.Duration) {
-	var expireAt int64
-	if exp > 0 {
-		expireAt = time.Now().Add(exp).UnixNano()
+	if exp < 0 {
+		// Already expired: store nothing, but still replace the old value.
+		if e, ok := s.items[key]; ok {
+			s.removeEntry(e)
+		}
+		return
 	}
+	expireAt := expiryFor(exp)
 
 	e, ok := s.items[key]
 	if ok && e.expireAt > 0 && e.expireAt < time.Now().UnixNano() {
@@ -357,8 +363,10 @@ func (c *LFUCache[K, V]) NotFoundSet(k K, v V) bool {
 // NotFoundSetWithTimeout adds the key-value pair to the cache only if the key does not exist or is expired.
 // It sets an expiration time for the key-value pair.
 // It returns true if the key was added to the cache, otherwise false.
+// A zero timeout means the entry never expires. A negative one means it already
+// has, so nothing is added and the result is false.
 func (c *LFUCache[K, V]) NotFoundSetWithTimeout(k K, v V, t time.Duration) bool {
-	if c.size == 0 {
+	if c.size == 0 || t < 0 {
 		return false
 	}
 
@@ -394,7 +402,8 @@ func (c *LFUCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
 }
 
 // GetOrSetWithTimeout is GetOrSet, but stores a successful result with
-// SetWithTimeout instead of Set.
+// SetWithTimeout instead of Set. With a negative timeout, the result is
+// returned but not cached.
 func (c *LFUCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout time.Duration) (V, error) {
 	s := c.shardFor(k)
 	if c.size > 0 {
