@@ -84,8 +84,8 @@ func TestNotFoundSetWithTimeout(t *testing.T) {
 	}
 
 	ok = c.NotFoundSetWithTimeout("key3", "value3", -time.Second)
-	if !ok {
-		t.Error("Expected NotFoundSetWithTimeout to return true for a new key with negative timeout")
+	if ok {
+		t.Error("Expected NotFoundSetWithTimeout to return false for a new key with negative timeout")
 	}
 }
 

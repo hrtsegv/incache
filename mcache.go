@@ -119,7 +119,8 @@ func (c *MCache[K, V]) NotFoundSet(k K, v V) bool {
 }
 
 // SetWithTimeout adds or updates a key-value pair in the database with an expiration time.
-// If the timeout duration is zero or negative, the key-value pair will not have an expiration time.
+// A zero timeout means the entry never expires. A negative one means it already
+// has: nothing is stored, and any existing entry for the key is removed.
 // This function is safe for concurrent use.
 func (c *MCache[K, V]) SetWithTimeout(k K, v V, timeout time.Duration) {
 	if c.size == 0 || c.closed.Load() {
@@ -131,9 +132,10 @@ func (c *MCache[K, V]) SetWithTimeout(k K, v V, timeout time.Duration) {
 
 // NotFoundSetWithTimeout adds a key-value pair to the database with an expiration time if the key does not already exist or is expired, and returns true.
 // Otherwise, it does nothing and returns false.
-// If the timeout is zero or negative, the key-value pair will not have an expiration time.
+// A zero timeout means the entry never expires. A negative one means it already
+// has, so nothing is added and the result is false.
 func (c *MCache[K, V]) NotFoundSetWithTimeout(k K, v V, timeout time.Duration) bool {
-	if c.size == 0 || c.closed.Load() {
+	if c.size == 0 || c.closed.Load() || timeout < 0 {
 		return false
 	}
 
@@ -172,6 +174,11 @@ func (s *mcacheShard[K, V]) setLoaded(cl *call[V], k K, v V, timeout time.Durati
 // store adds or updates an entry, evicting if the shard is full. It assumes
 // s.mu is already held by the caller and that the cache is not closed.
 func (s *mcacheShard[K, V]) store(k K, v V, timeout time.Duration) {
+	if timeout < 0 {
+		// Already expired: store nothing, but still replace the old value.
+		delete(s.m, k)
+		return
+	}
 	expireAt := expiryFor(timeout)
 
 	// If key exists, just update
@@ -291,7 +298,8 @@ func (c *MCache[K, V]) GetOrSet(k K, fn func() (V, error)) (V, error) {
 }
 
 // GetOrSetWithTimeout is GetOrSet, but stores a successful result with
-// SetWithTimeout instead of Set.
+// SetWithTimeout instead of Set. With a negative timeout, the result is
+// returned but not cached.
 func (c *MCache[K, V]) GetOrSetWithTimeout(k K, fn func() (V, error), timeout time.Duration) (V, error) {
 	s := c.shardFor(k)
 	if c.size > 0 {
