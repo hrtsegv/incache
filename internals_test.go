@@ -187,45 +187,83 @@ func TestMCache_WritesDuringCloseAreNoOps(t *testing.T) {
 	}
 }
 
-// TestMCache_EvictionPrefersExpired checks that a full shard sheds expired
-// entries ahead of live ones. Eviction samples a bounded number of entries
-// rather than scanning the whole shard, so this is probabilistic: it evicts
-// a live entry only when every entry in the sample is live. The insert
-// count is kept well below the number of expired entries so the expired
-// pool cannot drain and turn later evictions into coin flips.
+// TestMCache_EvictionPrefersExpired checks that eviction takes an expired
+// entry whenever its sample contains one. The cache is no larger than the
+// sample, so every eviction inspects every entry and the outcome does not
+// depend on which ones the sample happens to include. Trials are repeated
+// because map iteration starts somewhere different each time.
 func TestMCache_EvictionPrefersExpired(t *testing.T) {
-	const size = 100
-	const live = 10
-	const inserts = 25
+	const size = evictSampleSize
+	const trials = 100
 
-	c := NewManual[int, int](size, 0)
+	for expired := 1; expired <= size; expired++ {
+		live := size - expired
+		for trial := 0; trial < trials; trial++ {
+			c := NewManual[int, int](size, 0)
+			for i := 0; i < live; i++ {
+				c.Set(i, i)
+			}
+			for i := live; i < size; i++ {
+				c.SetWithTimeout(i, i, time.Hour)
+			}
+			c.expireNow()
 
-	for i := 0; i < live; i++ {
-		c.Set(i, i) // no expiry
+			// One insert per expired entry, so there is always one to evict.
+			for i := 0; i < expired; i++ {
+				c.Set(size+i, i)
+			}
+
+			for i := 0; i < live; i++ {
+				if !c.Contains(i) {
+					t.Fatalf("%d live, %d expired: live entry %d was evicted while an expired one remained", live, expired, i)
+				}
+			}
+			for i := 0; i < expired; i++ {
+				if !c.Contains(size + i) {
+					t.Fatalf("%d live, %d expired: new entry %d was evicted while an expired one remained", live, expired, i)
+				}
+			}
+		}
 	}
-	for i := live; i < size; i++ {
-		c.SetWithTimeout(i, i, 5*time.Millisecond)
-	}
+}
 
-	time.Sleep(20 * time.Millisecond)
+// TestMCache_EvictionMostlySparesLive checks the same preference in a shard
+// much larger than the sample, where losing the odd live entry is expected:
+// it happens whenever a whole sample is live. The losses are summed over many
+// caches so that the result is stable. Around 1% of the live entries are lost,
+// against around 30% if eviction ignored expiry, so the 5% limit is far from
+// both.
+func TestMCache_EvictionMostlySparesLive(t *testing.T) {
+	const (
+		size    = 100
+		live    = 10
+		inserts = 25
+		trials  = 200
+	)
 
-	// The cache is full, so every one of these inserts evicts something.
-	for i := 0; i < inserts; i++ {
-		c.Set(1000+i, i)
-	}
+	lost := 0
+	for trial := 0; trial < trials; trial++ {
+		c := NewManual[int, int](size, 0)
+		for i := 0; i < live; i++ {
+			c.Set(i, i)
+		}
+		for i := live; i < size; i++ {
+			c.SetWithTimeout(i, i, time.Hour)
+		}
+		c.expireNow()
 
-	survivors := 0
-	for i := 0; i < live; i++ {
-		if _, ok := c.Get(i); ok {
-			survivors++
+		for i := 0; i < inserts; i++ {
+			c.Set(size+i, i)
+		}
+		for i := 0; i < live; i++ {
+			if !c.Contains(i) {
+				lost++
+			}
 		}
 	}
 
-	// Expired entries outnumber live ones throughout the run, so losing
-	// even one live entry is unlikely; allow a single loss so the test
-	// cannot flake, but catch eviction that ignores expiry altogether.
-	if survivors < live-1 {
-		t.Errorf("%d of %d live entries survived eviction, want at least %d", survivors, live, live-1)
+	if limit := trials * live / 20; lost > limit {
+		t.Errorf("%d of %d live entries were evicted while expired ones remained, want at most %d", lost, trials*live, limit)
 	}
 }
 
