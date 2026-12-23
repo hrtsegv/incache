@@ -532,8 +532,9 @@ func (c *MCache[K, V]) Stats() Stats {
 	return st
 }
 
-// evictSampleSize is how many entries evictOne inspects while looking for
-// an expired one. Go randomizes the starting point of a map range, so a
+// evictSampleSize is how many entries eviction inspects while looking for an
+// expired one, both in evictOne below and in LRUCache's and LFUCache's
+// evictExpired. Go randomizes the starting point of a map range, so a
 // short prefix of a range is a random sample of the shard.
 //
 // Four is the knee of the measured curve. Each extra candidate costs real

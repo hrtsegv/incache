@@ -251,6 +251,8 @@ Entries are stored as list nodes directly rather than boxed inside `container/li
 
 When `MCache` is full it makes room by sampling a small, fixed number of entries and dropping an expired one if the sample turns one up, falling back to an arbitrary entry otherwise. Sampling is what keeps eviction O(1); because Go randomizes where a map range starts, a short sample is a random sample of the shard.
 
+`LRUCache` and `LFUCache` take the same kind of sample before applying their policy, so an expired entry is usually evicted ahead of a live one. Without this, an LFU entry that was popular before it expired would never be evicted. The sample is skipped when no entry in the shard has a TTL, and entries whose TTL has not lapsed are evicted in normal policy order.
+
 ### Sharding
 
 Caches at or above a size threshold (1024 entries) are internally split into shards - each with its own lock and eviction state - selected by hashing the key with `hash/maphash.Comparable`. This is transparent: construction, method signatures and return values are unchanged. Smaller caches keep exactly one shard, which is identical to the single-lock behavior below the threshold: one lock, one eviction list, strictly global LRU/LFU order.
