@@ -22,9 +22,10 @@ const shardingThreshold = 1024
 
 // evictSampleSize is how many entries eviction inspects while looking for an
 // expired one. It is shared by every cache type: MCache's evictOne, and
-// LRUCache's and LFUCache's evictExpired. Go randomizes the starting point
-// of a map range, so a short prefix of a range is a random sample of the
-// shard.
+// LRUCache's and LFUCache's evictExpired. Go starts a map range at a random
+// slot, so a short prefix of a range is a cheap sample of the shard. It is not
+// a uniform one: the slots after the starting point are visited in order, so
+// entries that are neighbors in the map are sampled together.
 //
 // Four is the knee of the curve measured on MCache. Each extra candidate
 // costs real time - advancing a map iterator over a shard that has been
