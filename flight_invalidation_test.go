@@ -87,6 +87,9 @@ func TestGetOrSet_WriteDuringLoadWins(t *testing.T) {
 		{"Purge", func(c Cache[string, int]) { c.Purge() }, false},
 		{"Set", func(c Cache[string, int]) { c.Set(flightKey, valueNew) }, true},
 		{"SetWithTimeout", func(c Cache[string, int]) { c.SetWithTimeout(flightKey, valueNew, time.Hour) }, true},
+		{"SetWithTimeout, already expired", func(c Cache[string, int]) {
+			c.SetWithTimeout(flightKey, valueNew, -time.Second)
+		}, false},
 		{"NotFoundSet", func(c Cache[string, int]) { c.NotFoundSet(flightKey, valueNew) }, true},
 		{"NotFoundSetWithTimeout", func(c Cache[string, int]) {
 			c.NotFoundSetWithTimeout(flightKey, valueNew, time.Hour)

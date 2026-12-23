@@ -195,8 +195,10 @@ func TestTTLCount_MatchesEntries(t *testing.T) {
 				switch r.Intn(8) {
 				case 0, 1:
 					c.Set(k, i)
-				case 2, 3:
+				case 2:
 					c.SetWithTimeout(k, i, time.Hour)
+				case 3:
+					c.SetWithTimeout(k, i, []time.Duration{time.Hour, forever, -1}[r.Intn(3)])
 				case 4:
 					c.NotFoundSetWithTimeout(k, i, time.Hour)
 				case 5:
