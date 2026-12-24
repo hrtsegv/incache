@@ -72,6 +72,30 @@ type flightGroup[K comparable, V any] struct {
 	n atomic.Int64
 }
 
+// join returns the in-flight call for k. If there is none it registers a new
+// one, and the caller is its leader: it must run the call and then remove it.
+//
+// The unlock is deferred because the lookup itself can panic, when K is an
+// interface type and k holds an unhashable value such as a slice. A caller that
+// recovers must not leave the group locked, or every later call would hang.
+func (g *flightGroup[K, V]) join(k K) (c *call[V], leader bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	if c, ok := g.m[k]; ok {
+		return c, false
+	}
+
+	c = new(call[V])
+	c.wg.Add(1)
+	if g.m == nil {
+		g.m = make(map[K]*call[V])
+	}
+	g.m[k] = c
+	g.n.Store(int64(len(g.m)))
+	return c, true
+}
+
 // do runs fn for k, or waits for and returns the result of an already
 // in-flight call for the same key. A panic or runtime.Goexit from fn propagates
 // to the leader and every caller coalesced on that key.
@@ -79,9 +103,8 @@ type flightGroup[K comparable, V any] struct {
 // fn receives its own call so that it can check, under the shard lock, whether
 // the call has been forgotten before caching the result.
 func (g *flightGroup[K, V]) do(k K, fn func(*call[V]) (V, error)) (V, error) {
-	g.mu.Lock()
-	if c, ok := g.m[k]; ok {
-		g.mu.Unlock()
+	c, leader := g.join(k)
+	if !leader {
 		c.wg.Wait()
 		if err, ok := c.err.(*panicError); ok {
 			panic(err)
@@ -91,15 +114,6 @@ func (g *flightGroup[K, V]) do(k K, fn func(*call[V]) (V, error)) (V, error) {
 		}
 		return c.val, c.err
 	}
-
-	c := new(call[V])
-	c.wg.Add(1)
-	if g.m == nil {
-		g.m = make(map[K]*call[V])
-	}
-	g.m[k] = c
-	g.n.Store(int64(len(g.m)))
-	g.mu.Unlock()
 
 	normalReturn := false
 	defer func() {
