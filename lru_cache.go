@@ -322,6 +322,8 @@ func (s *lruShard[K, V]) notFoundSet(k K, v V, t time.Duration) bool {
 		}
 		// Key exists but is expired, delete it first
 		s.removeEntry(e)
+	} else if unfindable(k) {
+		return false
 	}
 
 	s.flight.forget(k)
@@ -506,6 +508,10 @@ func (s *lruShard[K, V]) set(k K, v V, exp time.Duration) {
 		e.value = v
 		e.expireAt = expireAt
 		s.moveToFront(e)
+		return
+	}
+
+	if unfindable(k) {
 		return
 	}
 

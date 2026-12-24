@@ -190,6 +190,10 @@ func (s *mcacheShard[K, V]) store(k K, v V, timeout time.Duration) {
 		return
 	}
 
+	if unfindable(k) {
+		return
+	}
+
 	if len(s.m) >= s.size {
 		s.evictOne()
 	}
@@ -216,6 +220,8 @@ func (s *mcacheShard[K, V]) notFoundSet(k K, v V, timeout time.Duration) bool {
 		}
 		// Key exists but is expired, delete it
 		delete(s.m, k)
+	} else if unfindable(k) {
+		return false
 	}
 
 	s.flight.forget(k)

@@ -1,6 +1,8 @@
 package incache
 
 import (
+	"errors"
+	"math"
 	"testing"
 	"time"
 )
@@ -63,5 +65,89 @@ func TestUnhashableKey_DoesNotHangLaterCalls(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// A NaN is not equal to itself, so a map can neither find nor delete it. Caches
+// used to store such keys anyway and grow past their size.
+func TestNaNKey_IsNeverStored(t *testing.T) {
+	type point struct{ x, y float64 }
+
+	t.Run("float64", func(t *testing.T) { testNaNKey(t, math.NaN(), 1) })
+	t.Run("array", func(t *testing.T) { testNaNKey(t, [2]float64{1, math.NaN()}, [2]float64{1, 2}) })
+	t.Run("struct", func(t *testing.T) { testNaNKey(t, point{1, math.NaN()}, point{1, 2}) })
+	t.Run("interface", func(t *testing.T) { testNaNKey[any](t, math.NaN(), 1.0) })
+}
+
+func testNaNKey[K comparable](t *testing.T, nan, normal K) {
+	for name, newCache := range oddKeyCaches[K]() {
+		t.Run(name, func(t *testing.T) {
+			c := newCache()
+			c.Set(normal, 7)
+			stored := c.Len() // 0 for the caches that store nothing
+
+			for range 50 {
+				c.Set(nan, 1)
+				c.SetWithTimeout(nan, 1, time.Minute)
+				c.SetWithTimeout(nan, 1, -time.Minute)
+				if c.NotFoundSet(nan, 1) {
+					t.Fatal("NotFoundSet = true for a key that cannot be stored")
+				}
+				if c.NotFoundSetWithTimeout(nan, 1, time.Minute) {
+					t.Fatal("NotFoundSetWithTimeout = true for a key that cannot be stored")
+				}
+				c.Delete(nan)
+			}
+			if _, ok := c.Get(nan); ok {
+				t.Error("Get found a NaN key")
+			}
+
+			loads := 0
+			load := func() (int, error) { loads++; return loads, nil }
+			for want := 1; want <= 50; want += 2 {
+				if v, err := c.GetOrSet(nan, load); v != want || err != nil {
+					t.Fatalf("GetOrSet = (%d, %v), want (%d, nil)", v, err, want)
+				}
+				if v, err := c.GetOrSetWithTimeout(nan, load, time.Minute); v != want+1 || err != nil {
+					t.Fatalf("GetOrSetWithTimeout = (%d, %v), want (%d, nil)", v, err, want+1)
+				}
+			}
+
+			if n := c.Len(); n != stored {
+				t.Errorf("Len = %d, want %d", n, stored)
+			}
+			if st := c.Stats(); st.Evictions != 0 {
+				t.Errorf("NaN keys evicted %d entries", st.Evictions)
+			}
+			if stored > 0 && !c.Contains(normal) {
+				t.Error("the normal entry is gone")
+			}
+		})
+	}
+}
+
+// TestNaNKey_FlightGroupStaysEmpty checks that loads for NaN keys leave nothing
+// behind, and that their errors and panics reach the caller as usual.
+func TestNaNKey_FlightGroupStaysEmpty(t *testing.T) {
+	c := NewNoop[float64, int]()
+	nan := math.NaN()
+	failure := errors.New("failure")
+
+	for range 100 {
+		if _, err := c.GetOrSet(nan, func() (int, error) { return 0, failure }); err != failure {
+			t.Fatalf("GetOrSet error = %v, want %v", err, failure)
+		}
+		func() {
+			defer func() {
+				if err, _ := recover().(error); !errors.Is(err, failure) {
+					t.Fatalf("recovered %v, want it to wrap %v", err, failure)
+				}
+			}()
+			_, _ = c.GetOrSet(nan, func() (int, error) { panic(failure) })
+		}()
+	}
+
+	if n := len(c.flight.m); n != 0 {
+		t.Errorf("flight group holds %d completed calls, want 0", n)
 	}
 }
