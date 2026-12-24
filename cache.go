@@ -76,15 +76,17 @@ type Cache[K comparable, V any] interface {
 	// callers run their own fn rather than wait for the outdated one, so two
 	// can briefly run at once for the same key.
 	//
-	// If fn panics, the panic is re-raised with its original value
-	// and stack in the leader and every coalesced caller; nothing is cached.
+	// If fn panics, the leader and every coalesced caller panic too, and
+	// nothing is cached. They panic with an error that wraps the original
+	// value, not with the value itself, so comparing a recovered value to
+	// the original with == does not work. If the original value was an
+	// error, errors.Is and errors.As find it. Any other value appears only
+	// in the error's message, which also includes the original stack.
 	GetOrSet(k K, fn func() (V, error)) (V, error)
 
 	// GetOrSetWithTimeout is GetOrSet, but stores a successful result with
 	// an expiration time. With a negative timeout, the result is returned
-	// but not cached. If fn panics, the panic is re-raised with its
-	// original value and stack in the leader and every coalesced caller;
-	// nothing is cached.
+	// but not cached. A panic in fn is handled as in GetOrSet.
 	GetOrSetWithTimeout(k K, fn func() (V, error), timeout time.Duration) (V, error)
 
 	// GetAll retrieves all non-expired key-value pairs from the cache.

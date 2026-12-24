@@ -129,8 +129,10 @@ database and then calling `Delete(key)` is therefore safe: a load that read the
 old value cannot put it back, and later callers load again.
 
 If the loader panics, the leader and every caller coalesced on that key panic
-with a wrapper preserving the original panic value and stack. Nothing is
-cached from the panicking call.
+too, and nothing is cached. They panic with an error that wraps the original
+value, not with the value itself. If the loader panicked with an error, use
+`errors.Is` or `errors.As` on what you recover, since `==` will not match. Any
+other value appears only in the error's message, along with the original stack.
 
 ```go
 package main
