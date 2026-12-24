@@ -258,6 +258,10 @@ func (s *lfuShard[K, V]) set(key K, value V, exp time.Duration) {
 		return
 	}
 
+	if unfindable(key) {
+		return
+	}
+
 	// Evict if at capacity
 	if len(s.items) >= s.size {
 		s.evict(1)
@@ -384,6 +388,8 @@ func (s *lfuShard[K, V]) notFoundSet(k K, v V, t time.Duration) bool {
 		}
 		// Key exists but is expired, delete it first
 		s.removeEntry(e)
+	} else if unfindable(k) {
+		return false
 	}
 
 	s.flight.forget(k)

@@ -53,6 +53,15 @@ func expiryFor(ttl time.Duration) int64 {
 	return now + int64(ttl)
 }
 
+// unfindable reports whether k is not equal to itself, which is true of a
+// floating-point NaN and of any array, struct or interface containing one. A
+// map accepts such a key but can never find or delete it again, so storing it
+// would leak an entry that eviction cannot remove.
+func unfindable[K comparable](k K) bool {
+	other := k
+	return k != other
+}
+
 // cacheLineSize is the cache line width on the architectures this library
 // targets (64 bytes on amd64 and arm64). It only affects padding, so being
 // wrong on an exotic architecture costs a little memory, never correctness.

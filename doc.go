@@ -20,6 +20,15 @@
 // NewManual starts no background sweeper, and GetOrSet/GetOrSetWithTimeout
 // still run and coalesce the loader function without caching its result.
 //
+// # NaN keys
+//
+// A floating-point NaN is not equal to itself, so an entry stored under one, or
+// under an array, struct or interface containing one, could never be found or
+// removed. Such keys are never stored: writes are no-ops,
+// NotFoundSet/NotFoundSetWithTimeout return false, Get always misses, and
+// GetOrSet/GetOrSetWithTimeout run the loader on every call without coalescing
+// or caching.
+//
 // # No-op cache
 //
 // NewNoop explicitly disables caching and behaves like NewLRU(0). Its

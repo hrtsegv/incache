@@ -236,6 +236,14 @@ Passing `size == 0` to `NewLRU`, `NewLFU`, or `NewManual` creates a cache that s
 - `NewManual(0, interval)` starts no background sweeper goroutine.
 - `Stats()` always reports all zeros (`Hits=0, Misses=0, Evictions=0`).
 
+### NaN keys
+
+A floating-point NaN is not equal to itself, so an entry stored under one could never be found or removed. Caches therefore never store NaN keys, or arrays, structs and interfaces that contain one:
+
+- `Set` and `SetWithTimeout` are no-ops, and `Get` always returns `(zero, false)`.
+- `NotFoundSet` and `NotFoundSetWithTimeout` store nothing and return `false`.
+- `GetOrSet` and `GetOrSetWithTimeout` run the loader on every call, without coalescing or caching.
+
 ## No-op cache
 
 Use `NewNoop` when you want to explicitly disable caching while keeping code

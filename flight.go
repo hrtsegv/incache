@@ -48,6 +48,9 @@ type call[V any] struct {
 	// result may predate the write, so it must not be cached. Shards set it
 	// with both their own lock and the group's lock held, so either one is
 	// enough to read it. NoopCache has no shard and uses the group's lock.
+	//
+	// A call for an unfindable key starts out forgotten: it is never in the
+	// map, so nobody can join it, and its result is not cached.
 	forgotten bool
 }
 
@@ -88,6 +91,10 @@ func (g *flightGroup[K, V]) join(k K) (c *call[V], leader bool) {
 
 	c = new(call[V])
 	c.wg.Add(1)
+	if unfindable(k) {
+		c.forgotten = true
+		return c, true
+	}
 	if g.m == nil {
 		g.m = make(map[K]*call[V])
 	}
