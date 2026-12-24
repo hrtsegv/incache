@@ -2,6 +2,7 @@ package incache
 
 import (
 	"math"
+	"runtime"
 	"testing"
 )
 
@@ -28,6 +29,53 @@ func TestNumShardsFor_LargeSizesShard(t *testing.T) {
 func TestNumShardsFor_NeverExceedsMaxShards(t *testing.T) {
 	if n := numShardsFor(math.MaxInt); n > maxShards {
 		t.Errorf("numShardsFor(math.MaxInt) = %d, want <= maxShards (%d)", n, maxShards)
+	}
+}
+
+func TestNumShardsFor_RespectsMinShardSize(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(0))
+	for _, procs := range []int{1, 4, 16, 64} {
+		runtime.GOMAXPROCS(procs)
+		for _, size := range []int{shardingThreshold, shardingThreshold + 1, 4096, 10_000, 65_536, math.MaxInt} {
+			if n := numShardsFor(size); size/n < minShardSize {
+				t.Errorf("GOMAXPROCS=%d: numShardsFor(%d) = %d, leaving %d entries per shard, want at least %d",
+					procs, size, n, size/n, minShardSize)
+			}
+		}
+	}
+}
+
+// TestSharded_KeepsMostOfCapacity fills caches with exactly as many keys as
+// they are sized for. An uneven hash makes some shards evict early, which is
+// expected, but only a small part of the capacity may be lost to it.
+func TestSharded_KeepsMostOfCapacity(t *testing.T) {
+	// The shard count follows GOMAXPROCS, so use a high one whatever the
+	// machine running the test has.
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(64))
+
+	// How evenly one set of keys hashes is random. The average over many sets
+	// is not: it stays near 96.5%, far from the limit.
+	const trials = 50
+	const wantKept = 0.95
+
+	for name, newCache := range map[string]func(size int) Cache[int, int]{
+		"LRU":    func(size int) Cache[int, int] { return NewLRU[int, int](size) },
+		"LFU":    func(size int) Cache[int, int] { return NewLFU[int, int](size) },
+		"MCache": func(size int) Cache[int, int] { return NewManual[int, int](size, 0) },
+	} {
+		for _, size := range []int{shardingThreshold, 4 * shardingThreshold} {
+			kept := 0
+			for trial := range trials {
+				c := newCache(size)
+				for i := range size {
+					c.Set(trial*size+i, i)
+				}
+				kept += c.Len()
+			}
+			if got := float64(kept) / float64(trials*size); got < wantKept {
+				t.Errorf("%s of size %d kept %.1f%% of its keys, want at least %.0f%%", name, size, 100*got, 100*wantKept)
+			}
+		}
 	}
 }
 
