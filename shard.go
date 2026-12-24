@@ -20,6 +20,13 @@ const maxShards = 256
 // tradeoff that only pays off at scale.
 const shardingThreshold = 1024
 
+// minShardSize is the fewest entries a shard may be sized for. Keys never hash
+// perfectly evenly, so some shards fill up and evict while others still have
+// room. The smaller the shards, the more capacity that wastes: filled with
+// exactly size keys, a cache keeps about 97.5% of them with 256 entries per
+// shard, 90% with 16 and 80% with 4.
+const minShardSize = 256
+
 // evictSampleSize is how many entries eviction inspects while looking for an
 // expired one. It is shared by every cache type: MCache's evictOne, and
 // LRUCache's and LFUCache's evictExpired. Go starts a map range at a random
@@ -70,8 +77,8 @@ type cacheLinePad struct {
 
 // numShardsFor picks how many shards a cache of the given size should use.
 // It scales with GOMAXPROCS so throughput headroom tracks the machine the
-// cache runs on, while never handing out a shard count that would leave
-// shards under-filled relative to size.
+// cache runs on, but never splits a cache into shards smaller than
+// minShardSize.
 //
 // The result is always a power of two, which is what lets shardIndexFor
 // reduce a hash with a mask instead of a division.
@@ -82,7 +89,7 @@ func numShardsFor(size int) int {
 
 	target := runtime.GOMAXPROCS(0) * 4
 	shards := 1
-	for shards < target && shards < maxShards && shards*2 <= size {
+	for shards < target && shards < maxShards && shards*2 <= size/minShardSize {
 		shards <<= 1
 	}
 	return shards
