@@ -298,3 +298,35 @@ func TestGetOrSet_CoalescedLoaderErrorPropagatesToWaiters(t *testing.T) {
 		}
 	}
 }
+
+// TestGetOrSet_RecoveredPanicValue pins what the docs promise to a caller that
+// recovers from a loader panic, using only what is visible outside the package.
+func TestGetOrSet_RecoveredPanicValue(t *testing.T) {
+	sentinel := errors.New("sentinel")
+	recovered := func(value any) (r any) {
+		defer func() { r = recover() }()
+		_, _ = NewLRU[string, int](10).GetOrSet("key", func() (int, error) { panic(value) })
+		return nil
+	}
+
+	r := recovered(sentinel)
+	err, ok := r.(error)
+	if !ok {
+		t.Fatalf("recovered %T, want an error", r)
+	}
+	if err == sentinel {
+		t.Error("recovered the original error itself, but the docs say it is wrapped")
+	}
+	if !errors.Is(err, sentinel) {
+		t.Errorf("errors.Is does not find the original error in %v", err)
+	}
+
+	r = recovered("plain string")
+	err, ok = r.(error)
+	if !ok {
+		t.Fatalf("recovered %T, want an error", r)
+	}
+	if msg := err.Error(); !strings.HasPrefix(msg, "plain string\n") || !strings.Contains(msg, "TestGetOrSet_RecoveredPanicValue") {
+		t.Errorf("message does not include the original value and stack:\n%s", msg)
+	}
+}
