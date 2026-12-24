@@ -272,7 +272,7 @@ Caches at or above a size threshold (1024 entries) are internally split into sha
 
 For larger caches, this trades strictly-global eviction order for one lock per shard: `GetAll`, `Keys`, `Count` and `Purge` lock one shard at a time rather than the whole cache, and eviction becomes per-shard (approximating, but not guaranteeing, a single global order).
 
-Per-shard eviction also means a sharded cache can start evicting slightly before it holds `size` entries, because keys never hash perfectly evenly and one shard can fill up while another still has room. Every shard is sized for at least 256 entries to keep this small: inserting exactly `size` distinct keys keeps more than 97% of them on average. If you need every slot used, stay below the threshold.
+Per-shard eviction also means a sharded cache can start evicting slightly before it holds `size` entries, because keys never hash perfectly evenly and one shard can fill up while another still has room. Every shard is sized for at least 128 entries to keep this small: inserting exactly `size` distinct keys keeps more than 96% of them on average. If you need every slot used, stay below the threshold.
 
 Measured on an 11th Gen i7-11850H (`GOMAXPROCS=16`), parallel `Get`/`Set` against a 1,000,000-entry cache (`go test -bench Parallel_Large`, see [benchmark_test.go](benchmark_test.go)):
 

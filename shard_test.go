@@ -54,7 +54,7 @@ func TestSharded_KeepsMostOfCapacity(t *testing.T) {
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(64))
 
 	// How evenly one set of keys hashes is random. The average over many sets
-	// is not: it stays near 97.5%, far from the limit.
+	// is not: it stays near 96.5%, far from the limit.
 	const trials = 50
 	const wantKept = 0.95
 

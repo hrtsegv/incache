@@ -23,9 +23,11 @@ const shardingThreshold = 1024
 // minShardSize is the fewest entries a shard may be sized for. Keys never hash
 // perfectly evenly, so some shards fill up and evict while others still have
 // room. The smaller the shards, the more capacity that wastes: filled with
-// exactly size keys, a cache keeps about 97.5% of them with 256 entries per
-// shard, 90% with 16 and 80% with 4.
-const minShardSize = 256
+// exactly size keys, a cache keeps about 96.5% of them with 128 entries per
+// shard, 90% with 16 and 80% with 4. Larger shards waste less but mean fewer
+// locks: 256 keeps only about 1% more, and makes a heavily contended cache near
+// the sharding threshold noticeably slower.
+const minShardSize = 128
 
 // evictSampleSize is how many entries eviction inspects while looking for an
 // expired one. It is shared by every cache type: MCache's evictOne, and
