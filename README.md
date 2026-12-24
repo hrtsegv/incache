@@ -3,9 +3,9 @@
 </h1>
 
 <p align="center">
-  <a href="https://github.com/knbr13/incache/actions/workflows/ci.yaml"><img src="https://github.com/knbr13/incache/actions/workflows/ci.yaml/badge.svg?branch=main" alt="Go Test and lint"></a>
+  <a href="https://github.com/hrtsegv/incache/actions/workflows/ci.yaml"><img src="https://github.com/hrtsegv/incache/actions/workflows/ci.yaml/badge.svg?branch=main" alt="Go Test and lint"></a>
   <a href="https://pkg.go.dev/github.com/hrtsegv/incache"><img src="https://pkg.go.dev/badge/github.com/hrtsegv/incache.svg" alt="Go Reference"></a>
-  <a href="https://github.com/knbr13/incache/blob/main/LICENSE"><img src="https://img.shields.io/github/license/knbr13/incache" alt="MIT License"></a>
+  <a href="https://github.com/hrtsegv/incache/blob/main/LICENSE"><img src="https://img.shields.io/github/license/hrtsegv/incache" alt="MIT License"></a>
   <img src="https://img.shields.io/badge/Go-1.25%2B-00ADD8?logo=go" alt="Go 1.25 or newer">
 </p>
 
